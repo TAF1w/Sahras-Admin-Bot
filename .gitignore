@@ -1,175 +1,885 @@
-import os
-import sqlite3
 import discord
 from discord import app_commands
 from discord.ext import commands
+import sqlite3
+import os
+import io
+import hashlib
+from datetime import datetime
+from PIL import Image
+import imagehash
+
+# ==============================
+# إعدادات البوت
+# ==============================
 
 TOKEN = os.getenv("DISCORD_TOKEN")
 
-GUILD_ID = 0  # ضع آيدي السيرفر هنا
-CHANNEL_ID = 1576511144695431178
+COMMAND_CHANNEL_ID = 1576511144695431178
 
-ALLOWED_ROLES = {
-    1475642432413761791,
+ADMIN_ROLE_ID = 1475642432413761791
+
+REVIEWER_ROLE_IDS = [
     1466852885668302858,
     1565326276372463616,
     1412934403260284950
-}
+]
 
-intents = discord.Intents.default()
-intents.members = True
-intents.message_content = True
+AUTHORIZED_ROLES = [
+    ADMIN_ROLE_ID,
+    *REVIEWER_ROLE_IDS
+]
 
-bot = commands.Bot(command_prefix="-", intents=intents)
+MAX_ACHIEVEMENTS = 20
 
-db = sqlite3.connect("achievements.db")
-cursor = db.cursor()
+DB_FILE = "achievements.sqlite3"
 
-cursor.execute("""
-CREATE TABLE IF NOT EXISTS achievements (
+# ==============================
+# قاعدة البيانات
+# ==============================
+
+db = sqlite3.connect(DB_FILE)
+db.execute("""
+CREATE TABLE IF NOT EXISTS users (
+    user_id INTEGER PRIMARY KEY,
+    points INTEGER DEFAULT 0,
+    achievements INTEGER DEFAULT 0,
+    manual_achievements INTEGER DEFAULT 0
+)
+""")
+
+db.execute("""
+CREATE TABLE IF NOT EXISTS submissions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER,
+    achievement TEXT,
+    points INTEGER,
+    image_hash TEXT,
+    status TEXT DEFAULT 'pending',
+    created_at TEXT
+)
+""")
+
+db.execute("""
+CREATE TABLE IF NOT EXISTS manual_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    admin_id INTEGER,
+    target_id INTEGER,
     amount INTEGER,
     reason TEXT,
-    category TEXT,
-    status TEXT DEFAULT 'pending',
-    reviewer INTEGER
+    created_at TEXT
 )
 """)
 
 db.commit()
 
+# ==============================
+# الإنجازات
+# ==============================
 
-def is_allowed(interaction):
-    if interaction.channel_id != CHANNEL_ID:
-        return False
+ACHIEVEMENTS = {
+    "استلام تكت": 2,
+    "تغيير اسم عضو": 1,
+    "قبول هوية": 2,
+    "إعطاء رتبة": 1,
+    "إزالة رتبة": 1,
+    "حرمان من رتبة": 2,
+    "إزالة الحرمان": 2,
+    "طرد عضو": 2,
+    "تبنيد عضو": 5,
+    "تايم أوت": 2,
+    "مساعدة المسؤولين": 3,
+    "تنظيم الرتب والرومات": 3,
+    "مساعدة فعالية": 3,
+    "إشراف فعالية": 4,
+    "أخرى": 0
+}
 
-    return any(role.id in ALLOWED_ROLES for role in interaction.user.roles)
+# ==============================
+# تشغيل البوت
+# ==============================
+
+intents = discord.Intents.default()
+intents.members = True
+intents.message_content = True
+
+bot = commands.Bot(
+    command_prefix="-",
+    intents=intents
+)
+
+# ==============================
+# دوال مساعدة
+# ==============================
+
+def get_user(user_id):
+    db.execute(
+        "INSERT OR IGNORE INTO users (user_id) VALUES (?)",
+        (user_id,)
+    )
+    db.commit()
+
+    return db.execute(
+        "SELECT points, achievements, manual_achievements FROM users WHERE user_id=?",
+        (user_id,)
+    ).fetchone()
 
 
-async def check_permission(interaction):
-    if not is_allowed(interaction):
+def has_admin_role(member):
+    return any(
+        role.id in AUTHORIZED_ROLES
+        for role in member.roles
+    )
+
+
+def has_reviewer_role(member):
+    return any(
+        role.id in REVIEWER_ROLE_IDS
+        for role in member.roles
+    )
+
+
+def correct_channel(interaction):
+    return interaction.channel_id == COMMAND_CHANNEL_ID
+
+
+def make_embed(title, description, color=discord.Color.dark_blue()):
+    embed = discord.Embed(
+        title=title,
+        description=description,
+        color=color,
+        timestamp=datetime.now()
+    )
+    embed.set_footer(text="منتدى الصحاري | نظام الإنجازات")
+    return embed
+
+
+# ==============================
+# قائمة اختيار الإنجاز
+# ==============================
+
+class AchievementSelect(discord.ui.Select):
+
+    def __init__(self, submission_id):
+
+        self.submission_id = submission_id
+
+        options = []
+
+        for name in ACHIEVEMENTS:
+
+            options.append(
+                discord.SelectOption(
+                    label=name,
+                    value=name
+                )
+            )
+
+        super().__init__(
+            placeholder="اختر الإنجاز المناسب",
+            min_values=1,
+            max_values=1,
+            options=options
+        )
+
+    async def callback(self, interaction):
+
+        achievement = self.values[0]
+
+        db.execute(
+            "UPDATE submissions SET achievement=?, points=? WHERE id=?",
+            (
+                achievement,
+                ACHIEVEMENTS[achievement],
+                self.submission_id
+            )
+        )
+
+        db.commit()
+
         await interaction.response.send_message(
-            "ليس لديك صلاحية استخدام هذا الأمر أو أنك في روم غير مخصص له.",
+            f"تم اختيار الإنجاز: **{achievement}**\n"
+            "تم إرسال طلبك للمراجعة.",
             ephemeral=True
         )
-        return False
-    return True
+
+        await send_to_reviewers(self.submission_id)
+
+
+class AchievementSelectView(discord.ui.View):
+
+    def __init__(self, submission_id):
+        super().__init__(timeout=300)
+        self.add_item(AchievementSelect(submission_id))
+
+
+# ==============================
+# مراجعة الإنجازات
+# ==============================
+
+class ReviewView(discord.ui.View):
+
+    def __init__(self, submission_id):
+        super().__init__(timeout=None)
+        self.submission_id = submission_id
+
+    @discord.ui.button(
+        label="قبول",
+        style=discord.ButtonStyle.success,
+        custom_id="achievement_accept"
+    )
+    async def accept(self, interaction, button):
+
+        if not has_reviewer_role(interaction.user):
+            return await interaction.response.send_message(
+                "ليس لديك صلاحية مراجعة الإنجازات.",
+                ephemeral=True
+            )
+
+        row = db.execute(
+            "SELECT user_id, achievement, points, status FROM submissions WHERE id=?",
+            (self.submission_id,)
+        ).fetchone()
+
+        if not row:
+            return await interaction.response.send_message(
+                "الطلب غير موجود.",
+                ephemeral=True
+            )
+
+        user_id, achievement, points, status = row
+
+        if status != "pending":
+            return await interaction.response.send_message(
+                "تمت مراجعة هذا الطلب مسبقاً.",
+                ephemeral=True
+            )
+
+        db.execute(
+            "UPDATE submissions SET status='approved' WHERE id=?",
+            (self.submission_id,)
+        )
+
+        if achievement == "أخرى":
+            db.execute("""
+                UPDATE users
+                SET achievements = achievements + 1
+                WHERE user_id=?
+            """, (user_id,))
+        else:
+            db.execute("""
+                UPDATE users
+                SET points = points + ?,
+                    achievements = achievements + 1
+                WHERE user_id=?
+            """, (points, user_id))
+
+        db.commit()
+
+        member = interaction.guild.get_member(user_id)
+
+        if member:
+            try:
+                await member.send(
+                    embed=make_embed(
+                        "تم قبول إنجازك",
+                        f"تم قبول إنجازك: **{achievement}**\n"
+                        f"النقاط: **{points}**"
+                        if achievement != "أخرى"
+                        else "تم قبول إنجازك: **أخرى**"
+                    )
+                )
+            except discord.Forbidden:
+                pass
+
+        await interaction.response.edit_message(
+            embed=make_embed(
+                "تم قبول الإنجاز",
+                f"تم قبول إنجاز {member.mention if member else user_id}\n"
+                f"الإنجاز: {achievement}\n"
+                f"المراجع: {interaction.user.mention}",
+                discord.Color.green()
+            ),
+            view=None
+        )
+
+    @discord.ui.button(
+        label="رفض",
+        style=discord.ButtonStyle.danger,
+        custom_id="achievement_reject"
+    )
+    async def reject(self, interaction, button):
+
+        if not has_reviewer_role(interaction.user):
+            return await interaction.response.send_message(
+                "ليس لديك صلاحية مراجعة الإنجازات.",
+                ephemeral=True
+            )
+
+        row = db.execute(
+            "SELECT user_id, achievement, status FROM submissions WHERE id=?",
+            (self.submission_id,)
+        ).fetchone()
+
+        if not row:
+            return await interaction.response.send_message(
+                "الطلب غير موجود.",
+                ephemeral=True
+            )
+
+        user_id, achievement, status = row
+
+        if status != "pending":
+            return await interaction.response.send_message(
+                "تمت مراجعة هذا الطلب مسبقاً.",
+                ephemeral=True
+            )
+
+        db.execute(
+            "UPDATE submissions SET status='rejected' WHERE id=?",
+            (self.submission_id,)
+        )
+        db.commit()
+
+        member = interaction.guild.get_member(user_id)
+
+        if member:
+            try:
+                await member.send(
+                    embed=make_embed(
+                        "تم رفض إنجازك",
+                        f"تم رفض الإنجاز: **{achievement}**"
+                    )
+                )
+            except discord.Forbidden:
+                pass
+
+        await interaction.response.edit_message(
+            embed=make_embed(
+                "تم رفض الإنجاز",
+                f"العضو: {member.mention if member else user_id}\n"
+                f"المراجع: {interaction.user.mention}",
+                discord.Color.red()
+            ),
+            view=None
+        )
+
+
+# ==============================
+# إرسال الطلب للمراجعين
+# ==============================
+
+async def send_to_reviewers(submission_id):
+
+    row = db.execute("""
+        SELECT user_id, achievement, points
+        FROM submissions
+        WHERE id=?
+    """, (submission_id,)).fetchone()
+
+    if not row:
+        return
+
+    user_id, achievement, points = row
+
+    user = bot.get_user(user_id)
+
+    if user is None:
+        try:
+            user = await bot.fetch_user(user_id)
+        except discord.NotFound:
+            return
+
+    guild = bot.get_guild(
+        next(iter(bot.guilds)).id
+    ) if bot.guilds else None
+
+    if not guild:
+        return
+
+    image_hash = db.execute(
+        "SELECT image_hash FROM submissions WHERE id=?",
+        (submission_id,)
+    ).fetchone()[0]
+
+    embed = make_embed(
+        "طلب إنجاز جديد",
+        f"العضو: {user.mention}\n"
+        f"الإنجاز: **{achievement}**\n"
+        f"النقاط: **{points}**\n"
+        f"رقم الطلب: `{submission_id}`"
+    )
+
+    image_url = db.execute(
+        "SELECT image_hash FROM submissions WHERE id=?",
+        (submission_id,)
+    ).fetchone()
+
+    # إرسال الطلب إلى أصحاب رتب المراجعة
+    for member in guild.members:
+
+        if not has_reviewer_role(member):
+            continue
+
+        try:
+            await member.send(
+                embed=embed,
+                view=ReviewView(submission_id)
+            )
+        except discord.Forbidden:
+            continue
+
+
+# ==============================
+# استقبال الصور
+# ==============================
+
+pending_users = {}
 
 
 @bot.event
-async def on_ready():
-    await bot.tree.sync()
-    print(f"تم تشغيل البوت: {bot.user}")
+async def on_message(message):
+
+    if message.author.bot:
+        return
+
+    if message.channel.id != COMMAND_CHANNEL_ID:
+        return
+
+    if message.author.id not in pending_users:
+        return
+
+    if not message.attachments:
+        return
+
+    data = pending_users[message.author.id]
+
+    attachment = message.attachments[0]
+
+    if not attachment.content_type or not attachment.content_type.startswith("image/"):
+        return
+
+    try:
+        image_bytes = await attachment.read()
+
+        img = Image.open(io.BytesIO(image_bytes))
+        img_hash = str(imagehash.phash(img))
+
+    except Exception:
+        return await message.reply(
+            "تعذر قراءة الصورة، حاول إرسال صورة أخرى."
+        )
+
+    duplicate = db.execute(
+        "SELECT id FROM submissions WHERE image_hash=?",
+        (img_hash,)
+    ).fetchone()
+
+    if duplicate:
+        return await message.reply(
+            "هذه الصورة سبق استخدامها في إنجاز آخر."
+        )
+
+    db.execute("""
+        INSERT INTO submissions
+        (user_id, image_hash, status, created_at)
+        VALUES (?, ?, 'pending', ?)
+    """, (
+        message.author.id,
+        img_hash,
+        datetime.now().isoformat()
+    ))
+
+    submission_id = db.execute(
+        "SELECT last_insert_rowid()"
+    ).fetchone()[0]
+
+    db.commit()
+
+    data["remaining"] -= 1
+
+    await message.reply(
+        "تم استلام الصورة بنجاح.\nاختر نوع الإنجاز:",
+        view=AchievementSelectView(submission_id)
+    )
+
+    if data["remaining"] <= 0:
+        del pending_users[message.author.id]
 
 
-@bot.tree.command(name="اضافة_انجاز", description="إضافة إنجاز لعضو")
+# ==============================
+# أمر الإنجاز
+# ==============================
+
+@bot.tree.command(
+    name="انجاز",
+    description="تقديم إنجاز جديد"
+)
 @app_commands.describe(
-    العضو="العضو المطلوب إضافة الإنجاز له",
-    العدد="عدد الإنجازات",
-    السبب="سبب إضافة الإنجاز"
+    العدد="عدد الإنجازات المراد تقديمها"
+)
+async def achievement_command(
+    interaction: discord.Interaction,
+    العدد: app_commands.Range[int, 1, 20]
+):
+
+    if not correct_channel(interaction):
+        return await interaction.response.send_message(
+            "هذا الأمر متاح في روم الإنجازات فقط.",
+            ephemeral=True
+        )
+
+    if interaction.user.id in pending_users:
+        return await interaction.response.send_message(
+            "لديك طلب تقديم إنجاز مفتوح بالفعل.",
+            ephemeral=True
+        )
+
+    pending_users[interaction.user.id] = {
+        "remaining": العدد
+    }
+
+    await interaction.response.send_message(
+        embed=make_embed(
+            "نظام تقديم الإنجازات",
+            f"عدد الإنجازات المطلوبة: **{العدد}**\n\n"
+            "أرسل صور الإنجازات في هذا الروم.\n"
+            "بعد كل صورة اختر نوع الإنجاز من القائمة.\n"
+            "سيتم إرسال كل طلب للإدارة للمراجعة.\n\n"
+            "لا يمكن استخدام الصورة نفسها أكثر من مرة."
+        ),
+        ephemeral=True
+    )
+
+
+# ==============================
+# أمر إنجازاتي
+# ==============================
+
+@bot.tree.command(
+    name="انجازاتي",
+    description="عرض إنجازاتك ونقاطك"
+)
+async def my_achievements(interaction):
+
+    if not correct_channel(interaction):
+        return await interaction.response.send_message(
+            "هذا الأمر متاح في روم الإنجازات فقط.",
+            ephemeral=True
+        )
+
+    points, achievements, manual = get_user(
+        interaction.user.id
+    )
+
+    embed = make_embed(
+        "إنجازاتي",
+        f"العضو: {interaction.user.mention}\n\n"
+        f"عدد الإنجازات المقبولة: **{achievements}**\n"
+        f"الإنجازات الإضافية من الإدارة: **{manual}**\n"
+        f"مجموع النقاط: **{points}**"
+    )
+
+    await interaction.response.send_message(
+        embed=embed
+    )
+
+
+# ==============================
+# أمر التوب
+# ==============================
+
+@bot.tree.command(
+    name="توب",
+    description="عرض أفضل الأعضاء في الإنجازات"
+)
+async def leaderboard(interaction):
+
+    if not correct_channel(interaction):
+        return await interaction.response.send_message(
+            "هذا الأمر متاح في روم الإنجازات فقط.",
+            ephemeral=True
+        )
+
+    rows = db.execute("""
+        SELECT user_id, points, achievements
+        FROM users
+        ORDER BY points DESC
+        LIMIT 10
+    """).fetchall()
+
+    description = ""
+
+    for index, row in enumerate(rows, start=1):
+
+        user_id, points, achievements = row
+
+        member = interaction.guild.get_member(user_id)
+
+        name = member.mention if member else f"`{user_id}`"
+
+        description += (
+            f"**{index}.** {name}\n"
+            f"النقاط: `{points}` | الإنجازات: `{achievements}`\n\n"
+        )
+
+    if not description:
+        description = "لا توجد إنجازات حتى الآن."
+
+    await interaction.response.send_message(
+        embed=make_embed(
+            "أفضل 10 أعضاء",
+            description,
+            discord.Color.gold()
+        )
+    )
+
+
+# ==============================
+# أمر إضافة إنجاز
+# ==============================
+
+@bot.tree.command(
+    name="اضافة_انجاز",
+    description="إضافة إنجازات لعضو يدوياً"
+)
+@app_commands.describe(
+    العضو="العضو المراد إضافة الإنجازات له",
+    العدد="عدد الإنجازات المراد إضافتها",
+    السبب="سبب إضافة الإنجازات"
 )
 async def add_achievement(
     interaction: discord.Interaction,
     العضو: discord.Member,
-    العدد: app_commands.Range[int, 1, 500],
-    السبب: str
+    العدد: app_commands.Range[int, 1, 100],
+    السبب: app_commands.Range[str, 3, 500]
 ):
-    if not await check_permission(interaction):
-        return
 
-    cursor.execute(
-        "INSERT INTO achievements (user_id, amount, reason, category, status, reviewer) VALUES (?, ?, ?, ?, ?, ?)",
-        (العضو.id, العدد, السبب, "إضافة إدارية", "accepted", interaction.user.id)
-    )
+    if not correct_channel(interaction):
+        return await interaction.response.send_message(
+            "هذا الأمر متاح في روم الإنجازات فقط.",
+            ephemeral=True
+        )
+
+    if not has_admin_role(interaction.user):
+        return await interaction.response.send_message(
+            "ليس لديك صلاحية استخدام هذا الأمر.",
+            ephemeral=True
+        )
+
+    get_user(العضو.id)
+
+    db.execute("""
+        UPDATE users
+        SET manual_achievements = manual_achievements + ?,
+            achievements = achievements + ?
+        WHERE user_id=?
+    """, (
+        العدد,
+        العدد,
+        العضو.id
+    ))
+
+    db.execute("""
+        INSERT INTO manual_logs
+        (admin_id, target_id, amount, reason, created_at)
+        VALUES (?, ?, ?, ?, ?)
+    """, (
+        interaction.user.id,
+        العضو.id,
+        العدد,
+        السبب,
+        datetime.now().isoformat()
+    ))
+
     db.commit()
 
     await interaction.response.send_message(
-        f"تم تسجيل {العدد} إنجاز للعضو {العضو.mention}\nالسبب: {السبب}"
+        embed=make_embed(
+            "تمت إضافة الإنجازات",
+            f"العضو: {العضو.mention}\n"
+            f"عدد الإنجازات المضافة: **{العدد}**\n"
+            f"السبب: **{السبب}**\n"
+            f"بواسطة: {interaction.user.mention}",
+            discord.Color.green()
+        )
     )
 
-
-@bot.tree.command(name="احصائيات", description="عرض إحصائيات الإنجازات")
-async def statistics(interaction: discord.Interaction):
-    if not await check_permission(interaction):
-        return
-
-    cursor.execute("""
-        SELECT COUNT(*), COALESCE(SUM(amount), 0)
-        FROM achievements
-        WHERE status = 'accepted'
-    """)
-    total_records, total_amount = cursor.fetchone()
-
-    embed = discord.Embed(
-        title="إحصائيات الإنجازات",
-        color=discord.Color.blue()
-    )
-    embed.add_field(name="عدد السجلات", value=total_records)
-    embed.add_field(name="إجمالي الإنجازات", value=total_amount)
-
-    await interaction.response.send_message(embed=embed)
+    try:
+        await العضو.send(
+            embed=make_embed(
+                "إضافة إنجازات إدارية",
+                f"تمت إضافة **{العدد}** إنجازات إلى حسابك.\n"
+                f"السبب: {السبب}"
+            )
+        )
+    except discord.Forbidden:
+        pass
 
 
-@bot.tree.command(name="المتصدرين", description="عرض قائمة المتصدرين")
-async def leaderboard(interaction: discord.Interaction):
-    if not await check_permission(interaction):
-        return
+# ==============================
+# تصفير إنجازات الإدارة
+# ==============================
 
-    cursor.execute("""
-        SELECT user_id, SUM(amount) AS total
-        FROM achievements
-        WHERE status = 'accepted'
-          AND category != 'أخرى'
-        GROUP BY user_id
-        ORDER BY total DESC
-        LIMIT 10
-    """)
-
-    rows = cursor.fetchall()
-
-    if not rows:
-        await interaction.response.send_message("لا توجد إنجازات مسجلة.")
-        return
-
-    description = ""
-    for index, (user_id, total) in enumerate(rows, start=1):
-        description += f"**{index}.** <@{user_id}> — {total}\n"
-
-    embed = discord.Embed(
-        title="🏆 المتصدرون",
-        description=description,
-        color=discord.Color.gold()
-    )
-
-    await interaction.response.send_message(embed=embed)
-
-
-@bot.tree.command(name="تسجيل_اخرى", description="تسجيل تصنيف أخرى للمراجعة اليدوية")
-@app_commands.describe(
-    العضو="العضو",
-    السبب="سبب التسجيل"
+@bot.tree.command(
+    name="تصفير_انجازات_الاداره",
+    description="تصفير إنجازات عضو"
 )
-async def other_category(
+@app_commands.describe(
+    العضو="العضو المراد تصفير إنجازاته"
+)
+async def reset_admin(
     interaction: discord.Interaction,
-    العضو: discord.Member,
-    السبب: str
+    العضو: discord.Member
 ):
-    if not await check_permission(interaction):
-        return
 
-    cursor.execute(
-        "INSERT INTO achievements (user_id, amount, reason, category, status, reviewer) VALUES (?, ?, ?, ?, ?, ?)",
-        (العضو.id, 0, السبب, "أخرى", "pending", interaction.user.id)
-    )
+    if not correct_channel(interaction):
+        return await interaction.response.send_message(
+            "هذا الأمر متاح في روم الإنجازات فقط.",
+            ephemeral=True
+        )
+
+    if interaction.user.id not in [
+        1466852885668302858,
+        1565326276372463616,
+        1412934403260284950
+    ]:
+        return await interaction.response.send_message(
+            "هذا الأمر مخصص للإدارة العليا فقط.",
+            ephemeral=True
+        )
+
+    get_user(العضو.id)
+
+    db.execute("""
+        UPDATE users
+        SET points=0,
+            achievements=0,
+            manual_achievements=0
+        WHERE user_id=?
+    """, (العضو.id,))
+
     db.commit()
 
     await interaction.response.send_message(
-        f"تم تسجيل طلب «أخرى» للعضو {العضو.mention} للمراجعة اليدوية."
+        embed=make_embed(
+            "تم تصفير الإنجازات",
+            f"تم تصفير إنجازات {العضو.mention}\n"
+            f"بواسطة: {interaction.user.mention}",
+            discord.Color.red()
+        )
     )
 
+
+# ==============================
+# تصفير إنجازات إداري
+# ==============================
+
+@bot.tree.command(
+    name="تصفير_انجازات_اداري",
+    description="تصفير إنجازات جميع الإداريين"
+)
+async def reset_all_admins(
+    interaction: discord.Interaction
+):
+
+    if not correct_channel(interaction):
+        return await interaction.response.send_message(
+            "هذا الأمر متاح في روم الإنجازات فقط.",
+            ephemeral=True
+        )
+
+    if interaction.user.id not in [
+        1466852885668302858,
+        1565326276372463616,
+        1412934403260284950
+    ]:
+        return await interaction.response.send_message(
+            "هذا الأمر مخصص للإدارة العليا فقط.",
+            ephemeral=True
+        )
+
+    await interaction.response.send_message(
+        embed=make_embed(
+            "تأكيد تصفير الإنجازات",
+            "هل أنت متأكد من تصفير إنجازات جميع الإداريين؟"
+        ),
+        view=ResetAllView()
+    )
+
+
+class ResetAllView(discord.ui.View):
+
+    @discord.ui.button(
+        label="تأكيد التصفير",
+        style=discord.ButtonStyle.danger
+    )
+    async def confirm(self, interaction, button):
+
+        if interaction.user.id not in [
+            1466852885668302858,
+            1565326276372463616,
+            1412934403260284950
+        ]:
+            return await interaction.response.send_message(
+                "ليس لديك صلاحية.",
+                ephemeral=True
+            )
+
+        db.execute("""
+            UPDATE users
+            SET points=0,
+                achievements=0,
+                manual_achievements=0
+        """)
+
+        db.commit()
+
+        await interaction.response.edit_message(
+            embed=make_embed(
+                "تم التصفير",
+                "تم تصفير إنجازات جميع الأعضاء.",
+                discord.Color.red()
+            ),
+            view=None
+        )
+
+    @discord.ui.button(
+        label="إلغاء",
+        style=discord.ButtonStyle.secondary
+    )
+    async def cancel(self, interaction, button):
+
+        await interaction.response.edit_message(
+            content="تم إلغاء العملية.",
+            embed=None,
+            view=None
+        )
+
+
+# ==============================
+# مزامنة الأوامر
+# ==============================
+
+@bot.event
+async def on_ready():
+
+    bot.add_view(ResetAllView())
+
+    print(f"تم تشغيل البوت: {bot.user}")
+
+    try:
+        synced = await bot.tree.sync()
+        print(f"تمت مزامنة {len(synced)} أمر.")
+    except Exception as error:
+        print(f"خطأ المزامنة: {error}")
+
+
+# ==============================
+# تشغيل
+# ==============================
 
 if not TOKEN:
-    raise RuntimeError("لم يتم العثور على DISCORD_TOKEN")
+    raise RuntimeError("DISCORD_TOKEN غير موجود في متغيرات البيئة.")
 
 bot.run(TOKEN)
