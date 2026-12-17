@@ -110,7 +110,6 @@ CREATE TABLE IF NOT EXISTS notifications (
 )
 """)
 
-# حفظ رسالة زر تقديم الإنجاز حتى لا تتكرر عند كل تشغيل
 conn.execute("""
 CREATE TABLE IF NOT EXISTS bot_settings (
     setting_key TEXT PRIMARY KEY,
@@ -149,6 +148,7 @@ def get_points(user_id):
         FROM achievements
         WHERE user_id = ? AND status = 'accepted'
     """, (user_id,)).fetchone()
+
     return result[0]
 
 
@@ -158,7 +158,35 @@ def get_achievements_count(user_id):
         FROM achievements
         WHERE user_id = ? AND status = 'accepted'
     """, (user_id,)).fetchone()
+
     return result[0]
+
+
+def current_time():
+    return datetime.now(timezone.utc)
+
+
+def timestamp_text(value):
+    try:
+        dt = datetime.fromisoformat(value)
+
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+
+        return f"<t:{int(dt.timestamp())}:F>"
+
+    except (ValueError, TypeError):
+        return str(value)
+
+
+def add_admin_log(target_id, reviewer_id, action, reason):
+    conn.execute("""
+        INSERT INTO admin_logs
+        (target_id, reviewer_id, action, reason)
+        VALUES (?, ?, ?, ?)
+    """, (target_id, reviewer_id, action, reason))
+
+    conn.commit()
 
 
 async def get_channel(channel_id):
@@ -180,32 +208,64 @@ async def send_dm(user, message):
         pass
 
 
-def current_time():
-    return datetime.now(timezone.utc)
-
-
-def timestamp_text(value):
-    try:
-        dt = datetime.fromisoformat(value)
-        return f"<t:{int(dt.timestamp())}:F>"
-    except (ValueError, TypeError):
-        return str(value)
-
-
-def add_admin_log(target_id, reviewer_id, action, reason):
-    conn.execute("""
-        INSERT INTO admin_logs
-        (target_id, reviewer_id, action, reason)
-        VALUES (?, ?, ?, ?)
-    """, (target_id, reviewer_id, action, reason))
-    conn.commit()
-
-
 # =====================================
 # حالات رفع الإنجازات
 # =====================================
 
 pending_uploads = {}
+
+
+# =====================================
+# إنشاء البوت قبل استخدام @bot.event
+# =====================================
+
+intents = discord.Intents.default()
+intents.members = True
+intents.message_content = True
+
+
+class AchievementBot(commands.Bot):
+
+    async def setup_hook(self):
+
+        # إعادة تفعيل أزرار مراجعة الإنجازات المعلقة
+        achievement_rows = conn.execute("""
+            SELECT id FROM achievements
+            WHERE status = 'pending'
+        """).fetchall()
+
+        for row in achievement_rows:
+            self.add_view(ReviewView(row["id"]))
+
+        # إعادة تفعيل أزرار مراجعة الطلبات المعلقة
+        request_rows = conn.execute("""
+            SELECT id FROM requests
+            WHERE status = 'pending'
+        """).fetchall()
+
+        for row in request_rows:
+            self.add_view(RequestReviewView(row["id"]))
+
+        # إعادة تفعيل زر تقديم الإنجاز
+        self.add_view(AchievementSubmitView())
+
+        # مزامنة الأوامر
+        if GUILD_ID:
+            guild = discord.Object(id=GUILD_ID)
+
+            self.tree.copy_global_to(guild=guild)
+            await self.tree.sync(guild=guild)
+
+        else:
+            await self.tree.sync()
+
+        print("تمت مزامنة أوامر البوت.")
+
+
+bot = AchievementBot(
+    command_prefix="!",
+    intents=intents
+)
 
 
 # =====================================
@@ -301,9 +361,16 @@ async def setup_achievement_message():
 
     if saved_id:
         try:
-            message = await channel.fetch_message(int(saved_id["setting_value"]))
-            await message.edit(view=AchievementSubmitView())
+            message = await channel.fetch_message(
+                int(saved_id["setting_value"])
+            )
+
+            await message.edit(
+                view=AchievementSubmitView()
+            )
+
             return
+
         except (discord.NotFound, discord.HTTPException, ValueError):
             pass
 
@@ -342,6 +409,7 @@ async def on_message(message):
         return
 
     if message.channel.id == COMMAND_CHANNEL_ID:
+
         user_id = message.author.id
 
         if user_id in pending_uploads:
@@ -358,6 +426,7 @@ async def on_message(message):
                 await message.reply(
                     "انتهت مهلة تقديم الإنجاز. اضغط الزر وابدأ من جديد."
                 )
+
                 return
 
             if not message.attachments:
@@ -367,13 +436,17 @@ async def on_message(message):
 
             attachment = message.attachments[0]
 
-            if not attachment.content_type or not attachment.content_type.startswith("image/"):
+            if (
+                not attachment.content_type
+                or not attachment.content_type.startswith("image/")
+            ):
                 return await message.reply(
                     "المرفق يجب أن يكون صورة."
                 )
 
             try:
                 image_data = await attachment.read()
+
                 image = Image.open(io.BytesIO(image_data))
                 image.verify()
 
@@ -410,6 +483,7 @@ async def on_message(message):
             conn.commit()
 
             achievement_id = cursor.lastrowid
+
             pending_uploads.pop(user_id, None)
 
             embed = discord.Embed(
@@ -446,6 +520,7 @@ async def on_message(message):
             review_channel = await get_channel(REVIEW_CHANNEL_ID)
 
             if review_channel:
+
                 await review_channel.send(
                     content=" ".join(
                         f"<@&{role_id}>"
@@ -459,7 +534,9 @@ async def on_message(message):
                 await message.reply(
                     "تم إرسال إنجازك للمراجعة بنجاح."
                 )
+
             else:
+
                 await message.reply(
                     "تم حفظ الإنجاز، لكن تعذر الوصول إلى روم المراجعة. "
                     "يرجى إبلاغ الإدارة."
@@ -527,7 +604,11 @@ class PointsModal(discord.ui.Modal):
                 points = ?,
                 reviewer_id = ?
             WHERE id = ? AND status = 'pending'
-        """, (points, interaction.user.id, self.achievement_id))
+        """, (
+            points,
+            interaction.user.id,
+            self.achievement_id
+        ))
 
         conn.commit()
 
@@ -557,7 +638,9 @@ class PointsModal(discord.ui.Modal):
             view=None
         )
 
-        member = interaction.guild.get_member(result["user_id"])
+        member = interaction.guild.get_member(
+            result["user_id"]
+        )
 
         if member:
             await send_dm(
@@ -570,6 +653,7 @@ class ReviewView(discord.ui.View):
 
     def __init__(self, achievement_id):
         super().__init__(timeout=None)
+
         self.achievement_id = achievement_id
 
         self.accept.custom_id = f"achievement_accept:{achievement_id}"
@@ -633,7 +717,10 @@ class ReviewView(discord.ui.View):
             SET status = 'rejected',
                 reviewer_id = ?
             WHERE id = ? AND status = 'pending'
-        """, (interaction.user.id, self.achievement_id))
+        """, (
+            interaction.user.id,
+            self.achievement_id
+        ))
 
         conn.commit()
 
@@ -657,7 +744,9 @@ class ReviewView(discord.ui.View):
             view=None
         )
 
-        member = interaction.guild.get_member(result["user_id"])
+        member = interaction.guild.get_member(
+            result["user_id"]
+        )
 
         if member:
             await send_dm(
@@ -670,7 +759,10 @@ class ReviewView(discord.ui.View):
 # أوامر الإنجازات
 # =====================================
 
-@bot.tree.command(name="انجازاتي", description="عرض إنجازاتك ونقاطك")
+@bot.tree.command(
+    name="انجازاتي",
+    description="عرض إنجازاتك ونقاطك"
+)
 async def my_achievements(interaction):
 
     if not is_admin(interaction.user):
@@ -684,11 +776,16 @@ async def my_achievements(interaction):
         color=discord.Color.blue()
     )
 
-    embed.add_field(name="الإداري", value=interaction.user.mention)
+    embed.add_field(
+        name="الإداري",
+        value=interaction.user.mention
+    )
+
     embed.add_field(
         name="عدد الإنجازات المقبولة",
         value=str(get_achievements_count(interaction.user.id))
     )
+
     embed.add_field(
         name="مجموع النقاط",
         value=str(get_points(interaction.user.id))
@@ -700,7 +797,10 @@ async def my_achievements(interaction):
     )
 
 
-@bot.tree.command(name="توب", description="عرض أفضل الإداريين بالإنجازات")
+@bot.tree.command(
+    name="توب",
+    description="عرض أفضل الإداريين بالإنجازات"
+)
 async def leaderboard(interaction):
 
     if not is_admin(interaction.user):
@@ -737,14 +837,26 @@ async def leaderboard(interaction):
         color=discord.Color.gold()
     )
 
-    await interaction.response.send_message(embed=embed)
+    await interaction.response.send_message(
+        embed=embed
+    )
 
 
-@bot.tree.command(name="اضافة_انجاز", description="إضافة نقاط لإنجاز إداري يدويًا")
-@app_commands.describe(العضو="الإداري", النقاط="عدد النقاط", السبب="سبب الإضافة")
-async def add_achievement(interaction, العضو: discord.Member,
-                          النقاط: app_commands.Range[int, 1, 100000],
-                          السبب: str):
+@bot.tree.command(
+    name="اضافة_انجاز",
+    description="إضافة نقاط لإنجاز إداري يدويًا"
+)
+@app_commands.describe(
+    العضو="الإداري",
+    النقاط="عدد النقاط",
+    السبب="سبب الإضافة"
+)
+async def add_achievement(
+    interaction,
+    العضو: discord.Member,
+    النقاط: app_commands.Range[int, 1, 100000],
+    السبب: str
+):
 
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
@@ -767,11 +879,15 @@ async def add_achievement(interaction, العضو: discord.Member,
     conn.commit()
 
     await interaction.response.send_message(
-        f"تمت إضافة **{النقاط}** نقطة إلى {العضو.mention}.\nالسبب: {السبب}"
+        f"تمت إضافة **{النقاط}** نقطة إلى {العضو.mention}.\n"
+        f"السبب: {السبب}"
     )
 
 
-@bot.tree.command(name="حذف_انجاز_اداري", description="حذف عدد من إنجازات إداري")
+@bot.tree.command(
+    name="حذف_انجاز_اداري",
+    description="حذف عدد من إنجازات إداري"
+)
 @app_commands.describe(
     العضو="الإداري المطلوب",
     العدد="عدد الإنجازات المراد حذفها"
@@ -794,7 +910,10 @@ async def delete_admin_achievements(
         WHERE user_id = ? AND status = 'accepted'
         ORDER BY id DESC
         LIMIT ?
-    """, (العضو.id, العدد)).fetchall()
+    """, (
+        العضو.id,
+        العدد
+    )).fetchall()
 
     if len(rows) < العدد:
         return await interaction.response.send_message(
@@ -815,12 +934,15 @@ async def delete_admin_achievements(
     conn.commit()
 
     await interaction.response.send_message(
-        f"تم حذف **{الالعدد if False else العدد}** إنجازات من {العضو.mention}.\n"
+        f"تم حذف **{العدد}** إنجازات من {العضو.mention}.\n"
         f"النقاط التي أُزيلت: **{deleted_points}**"
     )
 
 
-@bot.tree.command(name="تصفير_انجازات_اداري", description="تصفير إنجازات إداري")
+@bot.tree.command(
+    name="تصفير_انجازات_اداري",
+    description="تصفير إنجازات إداري"
+)
 async def reset_member(interaction, العضو: discord.Member):
 
     if not is_reviewer(interaction.user):
@@ -841,7 +963,10 @@ async def reset_member(interaction, العضو: discord.Member):
     )
 
 
-@bot.tree.command(name="تصفير_انجازات_الاداره", description="تصفير جميع إنجازات الإدارة")
+@bot.tree.command(
+    name="تصفير_انجازات_الاداره",
+    description="تصفير جميع إنجازات الإدارة"
+)
 async def reset_all(interaction):
 
     if not is_reviewer(interaction.user):
@@ -958,16 +1083,26 @@ async def attendance_statistics(interaction):
     active_text = ""
 
     for user_id, row in active_by_user.items():
+
         member = interaction.guild.get_member(user_id)
         name = member.mention if member else f"<@{user_id}>"
 
+        start = datetime.fromisoformat(row["start_time"])
+
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+
         active_text += (
-            f"{name} — بدأ <t:{int(datetime.fromisoformat(row['start_time']).timestamp())}:R>\n"
+            f"{name} — بدأ <t:{int(start.timestamp())}:R>\n"
         )
 
     embed.add_field(
         name="الإداريون على رأس العمل",
-        value=active_text[:1024] if active_text else "لا يوجد إداريون على رأس العمل.",
+        value=(
+            active_text[:1024]
+            if active_text
+            else "لا يوجد إداريون على رأس العمل."
+        ),
         inline=False
     )
 
@@ -982,10 +1117,12 @@ async def attendance_statistics(interaction):
     totals_text = ""
 
     for row in totals:
+
         member = interaction.guild.get_member(row["user_id"])
         name = member.display_name if member else str(row["user_id"])
 
         seconds = row["total_duration"] or 0
+
         hours = seconds // 3600
         minutes = (seconds % 3600) // 60
 
@@ -995,7 +1132,11 @@ async def attendance_statistics(interaction):
 
     embed.add_field(
         name="أعلى أوقات الحضور المسجلة",
-        value=totals_text[:1024] if totals_text else "لا توجد سجلات مكتملة.",
+        value=(
+            totals_text[:1024]
+            if totals_text
+            else "لا توجد سجلات مكتملة."
+        ),
         inline=False
     )
 
@@ -1013,14 +1154,21 @@ async def attendance_statistics(interaction):
 # نظام الترقيات
 # =====================================
 
-@bot.tree.command(name="ترقية", description="ترقية إداري وتوثيق العملية")
+@bot.tree.command(
+    name="ترقية",
+    description="ترقية إداري وتوثيق العملية"
+)
 @app_commands.describe(
     الإداري="حدد الإداري المراد ترقيته",
     الرتبة_الجديدة="حدد الرتبة الجديدة",
     السبب="اكتب سبب الترقية"
 )
-async def promote(interaction, الإداري: discord.Member,
-                  الرتبة_الجديدة: discord.Role, السبب: str):
+async def promote(
+    interaction,
+    الإداري: discord.Member,
+    الرتبة_الجديدة: discord.Role,
+    السبب: str
+):
 
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
@@ -1068,24 +1216,34 @@ async def promote(interaction, الإداري: discord.Member,
 
     await interaction.response.defer(ephemeral=True)
 
-    old_role = max(
-        [role for role in الإداري.roles if not role.is_default()],
-        key=lambda role: role.position,
-        default=None
+    # استخدام آخر ترقية مسجلة لمعرفة الرتبة السابقة
+    previous_promotion = conn.execute("""
+        SELECT new_role
+        FROM promotions
+        WHERE user_id = ?
+        ORDER BY id DESC
+        LIMIT 1
+    """, (الإداري.id,)).fetchone()
+
+    old_role_name = (
+        previous_promotion["new_role"]
+        if previous_promotion
+        else "لا توجد ترقية سابقة مسجلة"
     )
 
-    old_role_name = old_role.name if old_role else "لا توجد رتبة سابقة"
-
     try:
+
         await الإداري.add_roles(
             الرتبة_الجديدة,
             reason=f"ترقية بواسطة {interaction.user}"
         )
+
     except discord.Forbidden:
         return await interaction.followup.send(
             "تعذر منح الرتبة. تحقق من ترتيب الرتب.",
             ephemeral=True
         )
+
     except discord.HTTPException:
         return await interaction.followup.send(
             "حدث خطأ أثناء تنفيذ الترقية.",
@@ -1115,18 +1273,56 @@ async def promote(interaction, الإداري: discord.Member,
         timestamp=now
     )
 
-    embed.add_field(name="الإداري", value=الإداري.mention, inline=True)
-    embed.add_field(name="الرتبة السابقة", value=old_role_name, inline=True)
-    embed.add_field(name="الرتبة الجديدة", value=الرتبة_الجديدة.mention, inline=True)
-    embed.add_field(name="سبب الترقية", value=السبب, inline=False)
-    embed.add_field(name="المراجع المسؤول", value=interaction.user.mention, inline=True)
-    embed.add_field(name="تاريخ الترقية", value=f"<t:{int(now.timestamp())}:F>", inline=True)
-    embed.add_field(name="الحالة", value="تمت الترقية بنجاح ✅", inline=False)
-    embed.set_footer(text="منتدى الصحاري | السجل الإداري")
+    embed.add_field(
+        name="الإداري",
+        value=الإداري.mention,
+        inline=True
+    )
+
+    embed.add_field(
+        name="الرتبة السابقة",
+        value=old_role_name,
+        inline=True
+    )
+
+    embed.add_field(
+        name="الرتبة الجديدة",
+        value=الرتبة_الجديدة.mention,
+        inline=True
+    )
+
+    embed.add_field(
+        name="سبب الترقية",
+        value=السبب,
+        inline=False
+    )
+
+    embed.add_field(
+        name="المراجع المسؤول",
+        value=interaction.user.mention,
+        inline=True
+    )
+
+    embed.add_field(
+        name="تاريخ الترقية",
+        value=f"<t:{int(now.timestamp())}:F>",
+        inline=True
+    )
+
+    embed.add_field(
+        name="الحالة",
+        value="تمت الترقية بنجاح ✅",
+        inline=False
+    )
+
+    embed.set_footer(
+        text="منتدى الصحاري | السجل الإداري"
+    )
 
     channel = await get_channel(PROMOTION_CHANNEL_ID)
 
     if channel:
+
         await channel.send(
             content=(
                 f"🎉 إعلان ترقية إدارية | SF\n\n"
@@ -1177,19 +1373,36 @@ async def build_admin_profile(guild, member):
         color=discord.Color.blue()
     )
 
-    embed.add_field(name="الإداري", value=member.mention, inline=False)
-    embed.add_field(name="النقاط", value=str(points), inline=True)
-    embed.add_field(name="الإنجازات المقبولة", value=str(count), inline=True)
+    embed.add_field(
+        name="الإداري",
+        value=member.mention,
+        inline=False
+    )
+
+    embed.add_field(
+        name="النقاط",
+        value=str(points),
+        inline=True
+    )
+
+    embed.add_field(
+        name="الإنجازات المقبولة",
+        value=str(count),
+        inline=True
+    )
 
     embed.add_field(
         name="تاريخ الانضمام",
-        value=discord.utils.format_dt(member.joined_at, style="F")
-        if member.joined_at else "غير معروف",
+        value=discord.utils.format_dt(
+            member.joined_at,
+            style="F"
+        ) if member.joined_at else "غير معروف",
         inline=False
     )
 
     roles = [
-        role.mention for role in reversed(member.roles)
+        role.mention
+        for role in reversed(member.roles)
         if not role.is_default()
     ]
 
@@ -1200,9 +1413,11 @@ async def build_admin_profile(guild, member):
     )
 
     if promotions:
+
         text = ""
 
         for row in promotions:
+
             text += (
                 f"**{row['old_role']} ← {row['new_role']}**\n"
                 f"السبب: {row['reason']}\n"
@@ -1214,7 +1429,9 @@ async def build_admin_profile(guild, member):
             value=text[:1024],
             inline=False
         )
+
     else:
+
         embed.add_field(
             name="سجل الترقيات",
             value="لا توجد ترقيات مسجلة.",
@@ -1224,7 +1441,10 @@ async def build_admin_profile(guild, member):
     return embed
 
 
-@bot.tree.command(name="ملفي_الاداري", description="عرض ملفك الإداري")
+@bot.tree.command(
+    name="ملفي_الاداري",
+    description="عرض ملفك الإداري"
+)
 async def my_admin_profile(interaction):
 
     if not is_admin(interaction.user):
@@ -1233,7 +1453,10 @@ async def my_admin_profile(interaction):
             ephemeral=True
         )
 
-    embed = await build_admin_profile(interaction.guild, interaction.user)
+    embed = await build_admin_profile(
+        interaction.guild,
+        interaction.user
+    )
 
     await interaction.response.send_message(
         embed=embed,
@@ -1241,7 +1464,10 @@ async def my_admin_profile(interaction):
     )
 
 
-@bot.tree.command(name="ملف_اداري", description="عرض الملف الإداري لعضو")
+@bot.tree.command(
+    name="ملف_اداري",
+    description="عرض الملف الإداري لعضو"
+)
 async def admin_profile(interaction, العضو: discord.Member):
 
     if not is_reviewer(interaction.user):
@@ -1250,7 +1476,10 @@ async def admin_profile(interaction, العضو: discord.Member):
             ephemeral=True
         )
 
-    embed = await build_admin_profile(interaction.guild, العضو)
+    embed = await build_admin_profile(
+        interaction.guild,
+        العضو
+    )
 
     await interaction.response.send_message(
         embed=embed,
@@ -1262,7 +1491,10 @@ async def admin_profile(interaction, العضو: discord.Member):
 # نظام الحضور والانصراف
 # =====================================
 
-@bot.tree.command(name="تسجيل_حضور", description="تسجيل بداية دوامك")
+@bot.tree.command(
+    name="تسجيل_حضور",
+    description="تسجيل بداية دوامك"
+)
 async def attendance_start(interaction):
 
     if not is_admin(interaction.user):
@@ -1287,17 +1519,24 @@ async def attendance_start(interaction):
     conn.execute("""
         INSERT INTO attendance (user_id, start_time)
         VALUES (?, ?)
-    """, (interaction.user.id, now))
+    """, (
+        interaction.user.id,
+        now
+    ))
 
     conn.commit()
 
     await interaction.response.send_message(
-        f"تم تسجيل حضورك بنجاح.\nوقت الحضور: <t:{int(current_time().timestamp())}:F>",
+        f"تم تسجيل حضورك بنجاح.\n"
+        f"وقت الحضور: <t:{int(current_time().timestamp())}:F>",
         ephemeral=True
     )
 
 
-@bot.tree.command(name="تسجيل_انصراف", description="تسجيل نهاية دوامك")
+@bot.tree.command(
+    name="تسجيل_انصراف",
+    description="تسجيل نهاية دوامك"
+)
 async def attendance_end(interaction):
 
     if not is_admin(interaction.user):
@@ -1320,13 +1559,18 @@ async def attendance_end(interaction):
 
     start = datetime.fromisoformat(active["start_time"])
     end = current_time()
+
     duration = int((end - start).total_seconds())
 
     conn.execute("""
         UPDATE attendance
         SET end_time = ?, duration = ?
         WHERE id = ?
-    """, (end.isoformat(), duration, active["id"]))
+    """, (
+        end.isoformat(),
+        duration,
+        active["id"]
+    ))
 
     conn.commit()
 
@@ -1334,12 +1578,16 @@ async def attendance_end(interaction):
     minutes = (duration % 3600) // 60
 
     await interaction.response.send_message(
-        f"تم تسجيل انصرافك.\nمدة دوامك: **{hours} ساعة و{minutes} دقيقة**",
+        f"تم تسجيل انصرافك.\n"
+        f"مدة دوامك: **{hours} ساعة و{minutes} دقيقة**",
         ephemeral=True
     )
 
 
-@bot.tree.command(name="سجل_حضوري", description="عرض سجل حضورك")
+@bot.tree.command(
+    name="سجل_حضوري",
+    description="عرض سجل حضورك"
+)
 async def attendance_history(interaction):
 
     if not is_admin(interaction.user):
@@ -1365,6 +1613,7 @@ async def attendance_history(interaction):
     description = ""
 
     for row in rows:
+
         if row["end_time"]:
             duration = row["duration"] // 60
             status = f"{duration} دقيقة"
@@ -1373,7 +1622,8 @@ async def attendance_history(interaction):
 
         description += (
             f"البداية: {timestamp_text(row['start_time'])}\n"
-            f"النهاية: {timestamp_text(row['end_time']) if row['end_time'] else 'لم يتم تسجيل الانصراف'}\n"
+            f"النهاية: "
+            f"{timestamp_text(row['end_time']) if row['end_time'] else 'لم يتم تسجيل الانصراف'}\n"
             f"المدة: {status}\n\n"
         )
 
@@ -1404,12 +1654,19 @@ async def attendance_history(interaction):
 class RequestModal(discord.ui.Modal):
 
     def __init__(self, request_type):
-        title = "طلب إجازة" if request_type == "leave" else "طلب استقالة"
+
+        title = (
+            "طلب إجازة"
+            if request_type == "leave"
+            else "طلب استقالة"
+        )
+
         super().__init__(title=title)
 
         self.request_type = request_type
 
         if request_type == "leave":
+
             self.start_date = discord.ui.TextInput(
                 label="تاريخ بداية الإجازة",
                 placeholder="مثال: 2026-12-20",
@@ -1437,19 +1694,37 @@ class RequestModal(discord.ui.Modal):
 
     async def on_submit(self, interaction):
 
-        start_date = self.start_date.value if self.request_type == "leave" else None
-        end_date = self.end_date.value if self.request_type == "leave" else None
+        start_date = (
+            self.start_date.value
+            if self.request_type == "leave"
+            else None
+        )
+
+        end_date = (
+            self.end_date.value
+            if self.request_type == "leave"
+            else None
+        )
 
         if self.request_type == "leave":
+
             try:
-                start = datetime.strptime(start_date, "%Y-%m-%d")
-                end = datetime.strptime(end_date, "%Y-%m-%d")
+                start = datetime.strptime(
+                    start_date,
+                    "%Y-%m-%d"
+                )
+
+                end = datetime.strptime(
+                    end_date,
+                    "%Y-%m-%d"
+                )
 
                 if end < start:
                     return await interaction.response.send_message(
                         "تاريخ نهاية الإجازة يجب أن يكون بعد تاريخ بدايتها.",
                         ephemeral=True
                     )
+
             except ValueError:
                 return await interaction.response.send_message(
                     "اكتب التاريخ بالصيغة YYYY-MM-DD.",
@@ -1472,26 +1747,59 @@ class RequestModal(discord.ui.Modal):
 
         request_id = cursor.lastrowid
 
-        title = "طلب إجازة جديد" if self.request_type == "leave" else "طلب استقالة جديد"
+        title = (
+            "طلب إجازة جديد"
+            if self.request_type == "leave"
+            else "طلب استقالة جديد"
+        )
 
         embed = discord.Embed(
             title=title,
             color=discord.Color.gold()
         )
 
-        embed.add_field(name="مقدم الطلب", value=interaction.user.mention, inline=False)
+        embed.add_field(
+            name="مقدم الطلب",
+            value=interaction.user.mention,
+            inline=False
+        )
 
         if self.request_type == "leave":
-            embed.add_field(name="بداية الإجازة", value=start_date, inline=True)
-            embed.add_field(name="نهاية الإجازة", value=end_date, inline=True)
 
-        embed.add_field(name="السبب", value=self.reason.value, inline=False)
-        embed.add_field(name="رقم الطلب", value=str(request_id), inline=True)
-        embed.add_field(name="الحالة", value="قيد المراجعة", inline=True)
+            embed.add_field(
+                name="بداية الإجازة",
+                value=start_date,
+                inline=True
+            )
+
+            embed.add_field(
+                name="نهاية الإجازة",
+                value=end_date,
+                inline=True
+            )
+
+        embed.add_field(
+            name="السبب",
+            value=self.reason.value,
+            inline=False
+        )
+
+        embed.add_field(
+            name="رقم الطلب",
+            value=str(request_id),
+            inline=True
+        )
+
+        embed.add_field(
+            name="الحالة",
+            value="قيد المراجعة",
+            inline=True
+        )
 
         channel = await get_channel(REVIEW_CHANNEL_ID)
 
         if channel:
+
             await channel.send(
                 content=" ".join(
                     f"<@&{role_id}>"
@@ -1512,6 +1820,7 @@ class RequestReviewView(discord.ui.View):
 
     def __init__(self, request_id):
         super().__init__(timeout=None)
+
         self.request_id = request_id
 
         self.accept.custom_id = f"request_accept:{request_id}"
@@ -1542,12 +1851,21 @@ class RequestReviewView(discord.ui.View):
             UPDATE requests
             SET status = ?, reviewer_id = ?
             WHERE id = ?
-        """, (status, interaction.user.id, self.request_id))
+        """, (
+            status,
+            interaction.user.id,
+            self.request_id
+        ))
 
         conn.commit()
 
         embed = interaction.message.embeds[0]
-        embed.color = discord.Color.green() if accepted else discord.Color.red()
+
+        embed.color = (
+            discord.Color.green()
+            if accepted
+            else discord.Color.red()
+        )
 
         embed.add_field(
             name="قرار المراجعة",
@@ -1566,10 +1884,17 @@ class RequestReviewView(discord.ui.View):
             view=None
         )
 
-        member = interaction.guild.get_member(row["user_id"])
+        member = interaction.guild.get_member(
+            row["user_id"]
+        )
 
         if member:
-            request_name = "الإجازة" if row["request_type"] == "leave" else "الاستقالة"
+
+            request_name = (
+                "الإجازة"
+                if row["request_type"] == "leave"
+                else "الاستقالة"
+            )
 
             await send_dm(
                 member,
@@ -1594,7 +1919,10 @@ class RequestReviewView(discord.ui.View):
         await self.finish_request(interaction, False)
 
 
-@bot.tree.command(name="طلب_اجازة", description="تقديم طلب إجازة")
+@bot.tree.command(
+    name="طلب_اجازة",
+    description="تقديم طلب إجازة"
+)
 async def leave_request(interaction):
 
     if not is_admin(interaction.user):
@@ -1608,7 +1936,10 @@ async def leave_request(interaction):
     )
 
 
-@bot.tree.command(name="طلب_استقالة", description="تقديم طلب استقالة")
+@bot.tree.command(
+    name="طلب_استقالة",
+    description="تقديم طلب استقالة"
+)
 async def resignation_request(interaction):
 
     if not is_admin(interaction.user):
@@ -1626,7 +1957,10 @@ async def resignation_request(interaction):
 # التنبيهات الإدارية
 # =====================================
 
-@bot.tree.command(name="ارسال_تنبيه", description="إرسال تنبيه إداري لعضو")
+@bot.tree.command(
+    name="ارسال_تنبيه",
+    description="إرسال تنبيه إداري لعضو"
+)
 @app_commands.describe(
     العضو="العضو الذي تريد تنبيهه",
     الرسالة="نص التنبيه"
@@ -1676,7 +2010,10 @@ async def send_notification(
 # السجل الإداري
 # =====================================
 
-@bot.tree.command(name="اضافة_سجل", description="إضافة إجراء إلى السجل الإداري")
+@bot.tree.command(
+    name="اضافة_سجل",
+    description="إضافة إجراء إلى السجل الإداري"
+)
 @app_commands.describe(
     العضو="العضو المستهدف",
     نوع_الإجراء="نوع الإجراء الإداري",
@@ -1716,7 +2053,10 @@ async def add_admin_record(
     )
 
 
-@bot.tree.command(name="سجل_اداري", description="عرض السجل الإداري لعضو")
+@bot.tree.command(
+    name="سجل_اداري",
+    description="عرض السجل الإداري لعضو"
+)
 async def show_admin_records(interaction, العضو: discord.Member):
 
     if not is_reviewer(interaction.user):
@@ -1742,6 +2082,7 @@ async def show_admin_records(interaction, العضو: discord.Member):
     description = ""
 
     for row in rows:
+
         description += (
             f"**الإجراء:** {row['action']}\n"
             f"**السبب:** {row['reason']}\n"
@@ -1765,47 +2106,11 @@ async def show_admin_records(interaction, العضو: discord.Member):
 # تشغيل البوت
 # =====================================
 
-class AchievementBot(commands.Bot):
-
-    async def setup_hook(self):
-
-        achievement_rows = conn.execute("""
-            SELECT id FROM achievements
-            WHERE status = 'pending'
-        """).fetchall()
-
-        for row in achievement_rows:
-            self.add_view(ReviewView(row["id"]))
-
-        request_rows = conn.execute("""
-            SELECT id FROM requests
-            WHERE status = 'pending'
-        """).fetchall()
-
-        for row in request_rows:
-            self.add_view(RequestReviewView(row["id"]))
-
-        self.add_view(AchievementSubmitView())
-
-        if GUILD_ID:
-            guild = discord.Object(id=GUILD_ID)
-            self.tree.copy_global_to(guild=guild)
-            await self.tree.sync(guild=guild)
-        else:
-            await self.tree.sync()
-
-
-bot = AchievementBot(
-    command_prefix="!",
-    intents=discord.Intents.default()
-)
-
-bot.intents.members = True
-
-
 @bot.event
 async def on_ready():
+
     print(f"تم تشغيل بوت الإدارة: {bot.user}")
+
     await setup_achievement_message()
 
 
