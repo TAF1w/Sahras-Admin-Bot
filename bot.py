@@ -86,9 +86,23 @@ CREATE TABLE IF NOT EXISTS requests (
     end_date TEXT,
     status TEXT DEFAULT 'pending',
     reviewer_id INTEGER,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    admin_name TEXT,
+    leave_duration TEXT
 )
 """)
+
+# إضافة الأعمدة الجديدة لقواعد البيانات القديمة دون حذف البيانات
+request_columns = {
+    row["name"]
+    for row in conn.execute("PRAGMA table_info(requests)").fetchall()
+}
+
+if "admin_name" not in request_columns:
+    conn.execute("ALTER TABLE requests ADD COLUMN admin_name TEXT")
+
+if "leave_duration" not in request_columns:
+    conn.execute("ALTER TABLE requests ADD COLUMN leave_duration TEXT")
 
 conn.execute("""
 CREATE TABLE IF NOT EXISTS admin_logs (
@@ -214,7 +228,6 @@ async def send_dm(user, message):
 # =====================================
 
 pending_uploads = {}
-
 achievement_message_lock = asyncio.Lock()
 
 
@@ -266,7 +279,307 @@ bot = AchievementBot(
 
 
 # =====================================
-# نظام تقديم الإنجازات بالزر
+# نماذج تقديم الطلبات
+# =====================================
+
+class RequestModal(discord.ui.Modal):
+
+    def __init__(self, request_type):
+
+        self.request_type = request_type
+
+        if request_type == "leave":
+            super().__init__(title="🌴 تقديم طلب إجازة")
+
+            self.admin_name = discord.ui.TextInput(
+                label="اسم الإداري",
+                placeholder="اكتب اسمك الإداري",
+                min_length=2,
+                max_length=100,
+                required=True
+            )
+
+            self.leave_duration = discord.ui.TextInput(
+                label="مدة الإجازة",
+                placeholder="مثال: 5 أيام أو أسبوع",
+                min_length=1,
+                max_length=100,
+                required=True
+            )
+
+            self.reason = discord.ui.TextInput(
+                label="سبب الإجازة",
+                placeholder="اكتب سبب طلب الإجازة...",
+                style=discord.TextStyle.paragraph,
+                min_length=3,
+                max_length=1000,
+                required=True
+            )
+
+            self.add_item(self.admin_name)
+            self.add_item(self.leave_duration)
+            self.add_item(self.reason)
+
+        else:
+            super().__init__(title="📋 تقديم طلب استقالة")
+
+            self.admin_name = discord.ui.TextInput(
+                label="اسم الإداري",
+                placeholder="اكتب اسمك الإداري",
+                min_length=2,
+                max_length=100,
+                required=True
+            )
+
+            self.reason = discord.ui.TextInput(
+                label="سبب الاستقالة",
+                placeholder="اكتب سبب طلب الاستقالة...",
+                style=discord.TextStyle.paragraph,
+                min_length=3,
+                max_length=1000,
+                required=True
+            )
+
+            self.add_item(self.admin_name)
+            self.add_item(self.reason)
+
+    async def on_submit(self, interaction):
+
+        admin_name = self.admin_name.value.strip()
+        reason = self.reason.value.strip()
+
+        leave_duration = (
+            self.leave_duration.value.strip()
+            if self.request_type == "leave"
+            else None
+        )
+
+        if len(admin_name) < 2:
+            return await interaction.response.send_message(
+                "يرجى كتابة اسم الإداري بشكل صحيح.",
+                ephemeral=True
+            )
+
+        if len(reason) < 3:
+            return await interaction.response.send_message(
+                "يرجى كتابة سبب الطلب بشكل صحيح.",
+                ephemeral=True
+            )
+
+        if self.request_type == "leave" and not leave_duration:
+            return await interaction.response.send_message(
+                "يرجى كتابة مدة الإجازة.",
+                ephemeral=True
+            )
+
+        cursor = conn.execute("""
+            INSERT INTO requests
+            (
+                user_id,
+                request_type,
+                reason,
+                admin_name,
+                leave_duration
+            )
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            interaction.user.id,
+            self.request_type,
+            reason,
+            admin_name,
+            leave_duration
+        ))
+
+        conn.commit()
+
+        request_id = cursor.lastrowid
+
+        is_leave = self.request_type == "leave"
+
+        embed = discord.Embed(
+            title=(
+                "🌴 طلب إجازة جديد"
+                if is_leave
+                else "📋 طلب استقالة جديد"
+            ),
+            description="يوجد طلب إداري جديد بانتظار المراجعة.",
+            color=discord.Color.gold(),
+            timestamp=current_time()
+        )
+
+        embed.add_field(
+            name="اسم الإداري",
+            value=admin_name,
+            inline=True
+        )
+
+        embed.add_field(
+            name="مقدم الطلب",
+            value=interaction.user.mention,
+            inline=True
+        )
+
+        if is_leave:
+            embed.add_field(
+                name="مدة الإجازة",
+                value=leave_duration,
+                inline=False
+            )
+
+            embed.add_field(
+                name="سبب الإجازة",
+                value=reason,
+                inline=False
+            )
+
+        else:
+            embed.add_field(
+                name="سبب الاستقالة",
+                value=reason,
+                inline=False
+            )
+
+        embed.add_field(
+            name="رقم الطلب",
+            value=f"`#{request_id}`",
+            inline=True
+        )
+
+        embed.add_field(
+            name="الحالة",
+            value="🟡 قيد المراجعة",
+            inline=True
+        )
+
+        embed.set_footer(
+            text="منتدى الصحاري | SF"
+        )
+
+        channel = await get_channel(REVIEW_CHANNEL_ID)
+
+        if not channel:
+            return await interaction.response.send_message(
+                "تعذر الوصول إلى روم مراجعة الطلبات. تم حفظ طلبك، يرجى إبلاغ الإدارة.",
+                ephemeral=True
+            )
+
+        try:
+            await channel.send(
+                content=" ".join(
+                    f"<@&{role_id}>"
+                    for role_id in REVIEWER_ROLE_IDS
+                ),
+                embed=embed,
+                view=RequestReviewView(request_id),
+                allowed_mentions=discord.AllowedMentions(roles=True)
+            )
+
+        except discord.HTTPException:
+            return await interaction.response.send_message(
+                "تعذر إرسال الطلب للمراجعة. تم حفظ بيانات الطلب، يرجى إبلاغ الإدارة.",
+                ephemeral=True
+            )
+
+        await interaction.response.send_message(
+            (
+                "✅ تم إرسال طلب الإجازة بنجاح.\n"
+                "سيتم إشعارك عند صدور قرار المراجعة."
+                if is_leave
+                else
+                "✅ تم إرسال طلب الاستقالة بنجاح.\n"
+                "سيتم إشعارك عند صدور قرار المراجعة."
+            ),
+            ephemeral=True
+        )
+
+
+# =====================================
+# أزرار تقديم الطلبات والإنجازات
+# =====================================
+
+class AchievementSubmitView(discord.ui.View):
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="تقديم إنجاز",
+        style=discord.ButtonStyle.primary,
+        emoji="🏆",
+        custom_id="achievement_submit_button",
+        row=0
+    )
+    async def submit(self, interaction, button):
+
+        if not is_admin(interaction.user):
+            return await interaction.response.send_message(
+                "هذا الزر مخصص للإدارة فقط.",
+                ephemeral=True
+            )
+
+        if interaction.channel_id != COMMAND_CHANNEL_ID:
+            return await interaction.response.send_message(
+                "استخدم الزر في روم تقديم الطلبات المخصص.",
+                ephemeral=True
+            )
+
+        await interaction.response.send_modal(
+            AchievementDescriptionModal()
+        )
+
+    @discord.ui.button(
+        label="تقديم طلب إجازة",
+        style=discord.ButtonStyle.success,
+        emoji="🌴",
+        custom_id="leave_request_button",
+        row=1
+    )
+    async def leave_button(self, interaction, button):
+
+        if not is_admin(interaction.user):
+            return await interaction.response.send_message(
+                "هذا الزر مخصص للإدارة فقط.",
+                ephemeral=True
+            )
+
+        if interaction.channel_id != COMMAND_CHANNEL_ID:
+            return await interaction.response.send_message(
+                "استخدم الزر في روم تقديم الطلبات المخصص.",
+                ephemeral=True
+            )
+
+        await interaction.response.send_modal(
+            RequestModal("leave")
+        )
+
+    @discord.ui.button(
+        label="تقديم طلب استقالة",
+        style=discord.ButtonStyle.danger,
+        emoji="📋",
+        custom_id="resignation_request_button",
+        row=1
+    )
+    async def resignation_button(self, interaction, button):
+
+        if not is_admin(interaction.user):
+            return await interaction.response.send_message(
+                "هذا الزر مخصص للإدارة فقط.",
+                ephemeral=True
+            )
+
+        if interaction.channel_id != COMMAND_CHANNEL_ID:
+            return await interaction.response.send_message(
+                "استخدم الزر في روم تقديم الطلبات المخصص.",
+                ephemeral=True
+            )
+
+        await interaction.response.send_modal(
+            RequestModal("resignation")
+        )
+
+
+# =====================================
+# نموذج شرح الإنجاز
 # =====================================
 
 class AchievementDescriptionModal(discord.ui.Modal):
@@ -312,39 +625,28 @@ class AchievementDescriptionModal(discord.ui.Modal):
         )
 
 
-class AchievementSubmitView(discord.ui.View):
+# =====================================
+# إنشاء رسالة تقديم الطلبات
+# =====================================
 
-    def __init__(self):
-        super().__init__(timeout=None)
+def submission_embed():
 
-    @discord.ui.button(
-        label="تقديم إنجاز",
-        style=discord.ButtonStyle.primary,
-        emoji="🏆",
-        custom_id="achievement_submit_button"
+    return discord.Embed(
+        title="📋 تقديم الطلبات | SF",
+        description=(
+            "مرحباً بك في نظام تقديم الطلبات الإدارية.\n\n"
+            "اختر نوع الطلب المناسب من الأزرار الموجودة بالأسفل:\n\n"
+            "🏆 **تقديم إنجاز**\n"
+            "لتسجيل إنجازاتك وإرسالها للمراجعة.\n\n"
+            "🌴 **تقديم طلب إجازة**\n"
+            "لتقديم طلب إجازة مع تحديد مدتها وسببها.\n\n"
+            "📋 **تقديم طلب استقالة**\n"
+            "لتقديم طلب استقالة مع توضيح السبب.\n\n"
+            "سيتم إرسال الطلبات إلى الإدارة المختصة للمراجعة."
+        ),
+        color=discord.Color.blue()
     )
-    async def submit(self, interaction, button):
 
-        if not is_admin(interaction.user):
-            return await interaction.response.send_message(
-                "هذا الزر مخصص للإدارة فقط.",
-                ephemeral=True
-            )
-
-        if interaction.channel_id != COMMAND_CHANNEL_ID:
-            return await interaction.response.send_message(
-                "استخدم الزر في روم الإنجازات المخصص.",
-                ephemeral=True
-            )
-
-        await interaction.response.send_modal(
-            AchievementDescriptionModal()
-        )
-
-
-# =====================================
-# إنشاء رسالة تقديم الإنجازات
-# =====================================
 
 async def setup_achievement_message():
 
@@ -353,7 +655,7 @@ async def setup_achievement_message():
         channel = await get_channel(COMMAND_CHANNEL_ID)
 
         if not channel:
-            print("تعذر العثور على روم تقديم الإنجازات.")
+            print("تعذر العثور على روم تقديم الطلبات.")
             return
 
         saved_id = conn.execute("""
@@ -366,35 +668,25 @@ async def setup_achievement_message():
 
             try:
                 message_id = int(saved_id["setting_value"])
-
                 message = await channel.fetch_message(message_id)
 
                 await message.edit(
+                    embed=submission_embed(),
                     view=AchievementSubmitView()
                 )
 
-                print("رسالة تقديم الإنجازات موجودة بالفعل.")
+                print("تم تحديث رسالة تقديم الطلبات.")
                 return
 
             except discord.NotFound:
-                print("رسالة تقديم الإنجازات محذوفة، سيتم إنشاء رسالة جديدة.")
+                print("رسالة تقديم الطلبات محذوفة، سيتم إنشاء رسالة جديدة.")
 
             except (discord.HTTPException, ValueError, TypeError):
                 print("تعذر الوصول إلى الرسالة القديمة.")
 
-        embed = discord.Embed(
-            title="🏆 تقديم الإنجازات | SF",
-            description=(
-                "يمكن للإداريين تقديم إنجازاتهم من خلال الزر أدناه.\n\n"
-                "اضغط على **تقديم إنجاز**، ثم اكتب شرح الإنجاز، "
-                "وبعدها أرسل صورة تثبت الإنجاز في الروم."
-            ),
-            color=discord.Color.blue()
-        )
-
         try:
             message = await channel.send(
-                embed=embed,
+                embed=submission_embed(),
                 view=AchievementSubmitView()
             )
 
@@ -407,16 +699,15 @@ async def setup_achievement_message():
             conn.commit()
 
             print(
-                f"تم إنشاء رسالة تقديم الإنجازات بنجاح. "
-                f"الرقم: {message.id}"
+                f"تم إنشاء رسالة تقديم الطلبات بنجاح. الرقم: {message.id}"
             )
 
         except discord.HTTPException as error:
-            print(f"تعذر إنشاء رسالة تقديم الإنجازات: {error}")
+            print(f"تعذر إنشاء رسالة تقديم الطلبات: {error}")
 
 
 # =====================================
-# مراقبة حذف رسالة تقديم الإنجازات
+# مراقبة حذف رسالة تقديم الطلبات
 # =====================================
 
 @bot.event
@@ -444,29 +735,19 @@ async def on_raw_message_delete(payload):
         if payload.message_id != saved_message_id:
             return
 
-        print("تم حذف رسالة تقديم الإنجازات.")
+        print("تم حذف رسالة تقديم الطلبات.")
 
         await asyncio.sleep(2)
 
         channel = await get_channel(COMMAND_CHANNEL_ID)
 
         if not channel:
-            print("تعذر العثور على روم الإنجازات.")
+            print("تعذر العثور على روم تقديم الطلبات.")
             return
-
-        embed = discord.Embed(
-            title="🏆 تقديم الإنجازات | SF",
-            description=(
-                "يمكن للإداريين تقديم إنجازاتهم من خلال الزر أدناه.\n\n"
-                "اضغط على **تقديم إنجاز**، ثم اكتب شرح الإنجاز، "
-                "وبعدها أرسل صورة تثبت الإنجاز في الروم."
-            ),
-            color=discord.Color.blue()
-        )
 
         try:
             new_message = await channel.send(
-                embed=embed,
+                embed=submission_embed(),
                 view=AchievementSubmitView()
             )
 
@@ -479,12 +760,11 @@ async def on_raw_message_delete(payload):
             conn.commit()
 
             print(
-                f"تم استرجاع رسالة تقديم الإنجازات بنجاح. "
-                f"الرقم الجديد: {new_message.id}"
+                f"تم استرجاع رسالة تقديم الطلبات. الرقم الجديد: {new_message.id}"
             )
 
         except discord.HTTPException as error:
-            print(f"فشل استرجاع رسالة الإنجازات: {error}")
+            print(f"فشل استرجاع رسالة تقديم الطلبات: {error}")
 
 
 # =====================================
@@ -842,6 +1122,124 @@ class ReviewView(discord.ui.View):
                 member,
                 "نعتذر، تم رفض طلب الإنجاز الخاص بك."
             )
+
+
+# =====================================
+# مراجعة طلبات الإجازة والاستقالة
+# =====================================
+
+class RequestReviewView(discord.ui.View):
+
+    def __init__(self, request_id):
+        super().__init__(timeout=None)
+
+        self.request_id = request_id
+
+        self.accept.custom_id = f"request_accept:{request_id}"
+        self.reject.custom_id = f"request_reject:{request_id}"
+
+    async def finish_request(self, interaction, accepted):
+
+        if not is_reviewer(interaction.user):
+            return await interaction.response.send_message(
+                "هذا الإجراء للمراجعين فقط.",
+                ephemeral=True
+            )
+
+        row = conn.execute("""
+            SELECT * FROM requests
+            WHERE id = ?
+        """, (self.request_id,)).fetchone()
+
+        if not row or row["status"] != "pending":
+            return await interaction.response.send_message(
+                "تمت مراجعة هذا الطلب مسبقًا.",
+                ephemeral=True
+            )
+
+        status = "accepted" if accepted else "rejected"
+
+        conn.execute("""
+            UPDATE requests
+            SET status = ?, reviewer_id = ?
+            WHERE id = ? AND status = 'pending'
+        """, (
+            status,
+            interaction.user.id,
+            self.request_id
+        ))
+
+        conn.commit()
+
+        embed = interaction.message.embeds[0]
+
+        embed.color = (
+            discord.Color.green()
+            if accepted
+            else discord.Color.red()
+        )
+
+        embed.add_field(
+            name="قرار المراجعة",
+            value="مقبول ✅" if accepted else "مرفوض ❌",
+            inline=False
+        )
+
+        embed.add_field(
+            name="تمت المراجعة بواسطة",
+            value=interaction.user.mention,
+            inline=True
+        )
+
+        embed.add_field(
+            name="تاريخ المراجعة",
+            value=f"<t:{int(current_time().timestamp())}:F>",
+            inline=True
+        )
+
+        await interaction.response.edit_message(
+            embed=embed,
+            view=None
+        )
+
+        member = interaction.guild.get_member(
+            row["user_id"]
+        )
+
+        if member:
+
+            request_name = (
+                "الإجازة"
+                if row["request_type"] == "leave"
+                else "الاستقالة"
+            )
+
+            decision = "مقبول ✅" if accepted else "مرفوض ❌"
+
+            await send_dm(
+                member,
+                f"📋 **تحديث طلبك الإداري**\n\n"
+                f"نوع الطلب: {request_name}\n"
+                f"رقم الطلب: #{self.request_id}\n"
+                f"القرار: {decision}\n"
+                f"تمت المراجعة بواسطة: {interaction.user.mention}"
+            )
+
+    @discord.ui.button(
+        label="قبول الطلب",
+        style=discord.ButtonStyle.success,
+        emoji="✅"
+    )
+    async def accept(self, interaction, button):
+        await self.finish_request(interaction, True)
+
+    @discord.ui.button(
+        label="رفض الطلب",
+        style=discord.ButtonStyle.danger,
+        emoji="❌"
+    )
+    async def reject(self, interaction, button):
+        await self.finish_request(interaction, False)
 
 
 # =====================================
@@ -1736,276 +2134,8 @@ async def attendance_history(interaction):
 
 
 # =====================================
-# طلبات الإجازة والاستقالة
+# أوامر طلبات الإجازة والاستقالة
 # =====================================
-
-class RequestModal(discord.ui.Modal):
-
-    def __init__(self, request_type):
-
-        title = (
-            "طلب إجازة"
-            if request_type == "leave"
-            else "طلب استقالة"
-        )
-
-        super().__init__(title=title)
-
-        self.request_type = request_type
-
-        if request_type == "leave":
-
-            self.start_date = discord.ui.TextInput(
-                label="تاريخ بداية الإجازة",
-                placeholder="مثال: 2026-12-20",
-                max_length=30
-            )
-
-            self.end_date = discord.ui.TextInput(
-                label="تاريخ نهاية الإجازة",
-                placeholder="مثال: 2026-12-25",
-                max_length=30
-            )
-
-            self.add_item(self.start_date)
-            self.add_item(self.end_date)
-
-        self.reason = discord.ui.TextInput(
-            label="السبب",
-            placeholder="اكتب سبب الطلب...",
-            style=discord.TextStyle.paragraph,
-            min_length=3,
-            max_length=1000
-        )
-
-        self.add_item(self.reason)
-
-    async def on_submit(self, interaction):
-
-        start_date = (
-            self.start_date.value
-            if self.request_type == "leave"
-            else None
-        )
-
-        end_date = (
-            self.end_date.value
-            if self.request_type == "leave"
-            else None
-        )
-
-        if self.request_type == "leave":
-
-            try:
-                start = datetime.strptime(
-                    start_date,
-                    "%Y-%m-%d"
-                )
-
-                end = datetime.strptime(
-                    end_date,
-                    "%Y-%m-%d"
-                )
-
-                if end < start:
-                    return await interaction.response.send_message(
-                        "تاريخ نهاية الإجازة يجب أن يكون بعد تاريخ بدايتها.",
-                        ephemeral=True
-                    )
-
-            except ValueError:
-                return await interaction.response.send_message(
-                    "اكتب التاريخ بالصيغة YYYY-MM-DD.",
-                    ephemeral=True
-                )
-
-        cursor = conn.execute("""
-            INSERT INTO requests
-            (user_id, request_type, reason, start_date, end_date)
-            VALUES (?, ?, ?, ?, ?)
-        """, (
-            interaction.user.id,
-            self.request_type,
-            self.reason.value,
-            start_date,
-            end_date
-        ))
-
-        conn.commit()
-
-        request_id = cursor.lastrowid
-
-        title = (
-            "طلب إجازة جديد"
-            if self.request_type == "leave"
-            else "طلب استقالة جديد"
-        )
-
-        embed = discord.Embed(
-            title=title,
-            color=discord.Color.gold()
-        )
-
-        embed.add_field(
-            name="مقدم الطلب",
-            value=interaction.user.mention,
-            inline=False
-        )
-
-        if self.request_type == "leave":
-
-            embed.add_field(
-                name="بداية الإجازة",
-                value=start_date,
-                inline=True
-            )
-
-            embed.add_field(
-                name="نهاية الإجازة",
-                value=end_date,
-                inline=True
-            )
-
-        embed.add_field(
-            name="السبب",
-            value=self.reason.value,
-            inline=False
-        )
-
-        embed.add_field(
-            name="رقم الطلب",
-            value=str(request_id),
-            inline=True
-        )
-
-        embed.add_field(
-            name="الحالة",
-            value="قيد المراجعة",
-            inline=True
-        )
-
-        channel = await get_channel(REVIEW_CHANNEL_ID)
-
-        if channel:
-
-            await channel.send(
-                content=" ".join(
-                    f"<@&{role_id}>"
-                    for role_id in REVIEWER_ROLE_IDS
-                ),
-                embed=embed,
-                view=RequestReviewView(request_id),
-                allowed_mentions=discord.AllowedMentions(roles=True)
-            )
-
-        await interaction.response.send_message(
-            "تم إرسال طلبك للمراجعين.",
-            ephemeral=True
-        )
-
-
-class RequestReviewView(discord.ui.View):
-
-    def __init__(self, request_id):
-        super().__init__(timeout=None)
-
-        self.request_id = request_id
-
-        self.accept.custom_id = f"request_accept:{request_id}"
-        self.reject.custom_id = f"request_reject:{request_id}"
-
-    async def finish_request(self, interaction, accepted):
-
-        if not is_reviewer(interaction.user):
-            return await interaction.response.send_message(
-                "هذا الإجراء للمراجعين فقط.",
-                ephemeral=True
-            )
-
-        row = conn.execute("""
-            SELECT * FROM requests
-            WHERE id = ?
-        """, (self.request_id,)).fetchone()
-
-        if not row or row["status"] != "pending":
-            return await interaction.response.send_message(
-                "تمت مراجعة هذا الطلب مسبقًا.",
-                ephemeral=True
-            )
-
-        status = "accepted" if accepted else "rejected"
-
-        conn.execute("""
-            UPDATE requests
-            SET status = ?, reviewer_id = ?
-            WHERE id = ?
-        """, (
-            status,
-            interaction.user.id,
-            self.request_id
-        ))
-
-        conn.commit()
-
-        embed = interaction.message.embeds[0]
-
-        embed.color = (
-            discord.Color.green()
-            if accepted
-            else discord.Color.red()
-        )
-
-        embed.add_field(
-            name="قرار المراجعة",
-            value="مقبول ✅" if accepted else "مرفوض ❌",
-            inline=False
-        )
-
-        embed.add_field(
-            name="تمت المراجعة بواسطة",
-            value=interaction.user.mention,
-            inline=False
-        )
-
-        await interaction.response.edit_message(
-            embed=embed,
-            view=None
-        )
-
-        member = interaction.guild.get_member(
-            row["user_id"]
-        )
-
-        if member:
-
-            request_name = (
-                "الإجازة"
-                if row["request_type"] == "leave"
-                else "الاستقالة"
-            )
-
-            await send_dm(
-                member,
-                f"تمت مراجعة طلب {request_name} الخاص بك.\n"
-                f"القرار: {'مقبول' if accepted else 'مرفوض'}."
-            )
-
-    @discord.ui.button(
-        label="قبول الطلب",
-        style=discord.ButtonStyle.success,
-        emoji="✅"
-    )
-    async def accept(self, interaction, button):
-        await self.finish_request(interaction, True)
-
-    @discord.ui.button(
-        label="رفض الطلب",
-        style=discord.ButtonStyle.danger,
-        emoji="❌"
-    )
-    async def reject(self, interaction, button):
-        await self.finish_request(interaction, False)
-
 
 @bot.tree.command(
     name="طلب_اجازة",
