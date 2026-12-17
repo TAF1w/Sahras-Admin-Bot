@@ -1,5 +1,6 @@
 import os
 import io
+import asyncio
 import sqlite3
 import discord
 import imagehash
@@ -214,9 +215,12 @@ async def send_dm(user, message):
 
 pending_uploads = {}
 
+# منع إنشاء أكثر من رسالة في نفس الوقت
+achievement_message_lock = asyncio.Lock()
+
 
 # =====================================
-# إنشاء البوت قبل استخدام @bot.event
+# إنشاء البوت
 # =====================================
 
 intents = discord.Intents.default()
@@ -345,57 +349,109 @@ class AchievementSubmitView(discord.ui.View):
         )
 
 
+# =====================================
+# إنشاء رسالة تقديم الإنجازات
+# =====================================
+
 async def setup_achievement_message():
 
-    channel = await get_channel(COMMAND_CHANNEL_ID)
+    async with achievement_message_lock:
 
-    if not channel:
-        print("تعذر العثور على روم تقديم الإنجازات.")
+        channel = await get_channel(COMMAND_CHANNEL_ID)
+
+        if not channel:
+            print("تعذر العثور على روم تقديم الإنجازات.")
+            return
+
+        saved_id = conn.execute("""
+            SELECT setting_value
+            FROM bot_settings
+            WHERE setting_key = 'achievement_submit_message'
+        """).fetchone()
+
+        # التأكد من وجود الرسالة القديمة
+        if saved_id:
+
+            try:
+                message = await channel.fetch_message(
+                    int(saved_id["setting_value"])
+                )
+
+                await message.edit(
+                    view=AchievementSubmitView()
+                )
+
+                print("رسالة تقديم الإنجازات موجودة بالفعل.")
+                return
+
+            except discord.NotFound:
+                print("رسالة تقديم الإنجازات محذوفة، سيتم إنشاء رسالة جديدة.")
+
+            except (discord.HTTPException, ValueError):
+                print("تعذر الوصول إلى الرسالة القديمة.")
+
+        # إنشاء رسالة جديدة
+        embed = discord.Embed(
+            title="🏆 تقديم الإنجازات | SF",
+            description=(
+                "يمكن للإداريين تقديم إنجازاتهم من خلال الزر أدناه.\n\n"
+                "اضغط على **تقديم إنجاز**، ثم اكتب شرح الإنجاز، "
+                "وبعدها أرسل صورة تثبت الإنجاز في الروم."
+            ),
+            color=discord.Color.blue()
+        )
+
+        try:
+
+            message = await channel.send(
+                embed=embed,
+                view=AchievementSubmitView()
+            )
+
+            conn.execute("""
+                INSERT OR REPLACE INTO bot_settings
+                (setting_key, setting_value)
+                VALUES ('achievement_submit_message', ?)
+            """, (str(message.id),))
+
+            conn.commit()
+
+            print("تم إنشاء رسالة تقديم الإنجازات بنجاح.")
+
+        except discord.HTTPException as error:
+            print(f"تعذر إنشاء رسالة تقديم الإنجازات: {error}")
+
+
+# =====================================
+# مراقبة حذف رسالة تقديم الإنجازات
+# =====================================
+
+@bot.event
+async def on_raw_message_delete(payload):
+
+    if payload.channel_id != COMMAND_CHANNEL_ID:
         return
 
-    saved_id = conn.execute("""
+    saved = conn.execute("""
         SELECT setting_value
         FROM bot_settings
         WHERE setting_key = 'achievement_submit_message'
     """).fetchone()
 
-    if saved_id:
-        try:
-            message = await channel.fetch_message(
-                int(saved_id["setting_value"])
-            )
+    if not saved:
+        return
 
-            await message.edit(
-                view=AchievementSubmitView()
-            )
+    try:
+        saved_message_id = int(saved["setting_value"])
+    except (ValueError, TypeError):
+        return
 
-            return
+    if payload.message_id != saved_message_id:
+        return
 
-        except (discord.NotFound, discord.HTTPException, ValueError):
-            pass
+    print("تم حذف رسالة تقديم الإنجازات.")
 
-    embed = discord.Embed(
-        title="🏆 تقديم الإنجازات | SF",
-        description=(
-            "يمكن للإداريين تقديم إنجازاتهم من خلال الزر أدناه.\n\n"
-            "اضغط على **تقديم إنجاز**، ثم اكتب شرح الإنجاز، "
-            "وبعدها أرسل صورة تثبت الإنجاز في الروم."
-        ),
-        color=discord.Color.blue()
-    )
-
-    message = await channel.send(
-        embed=embed,
-        view=AchievementSubmitView()
-    )
-
-    conn.execute("""
-        INSERT OR REPLACE INTO bot_settings
-        (setting_key, setting_value)
-        VALUES ('achievement_submit_message', ?)
-    """, (str(message.id),))
-
-    conn.commit()
+    await setup_achievement_message()
 
 
 # =====================================
@@ -1216,7 +1272,6 @@ async def promote(
 
     await interaction.response.defer(ephemeral=True)
 
-    # استخدام آخر ترقية مسجلة لمعرفة الرتبة السابقة
     previous_promotion = conn.execute("""
         SELECT new_role
         FROM promotions
