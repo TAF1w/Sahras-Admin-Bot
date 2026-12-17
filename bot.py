@@ -215,7 +215,6 @@ async def send_dm(user, message):
 
 pending_uploads = {}
 
-# منع إنشاء أكثر من رسالة في نفس الوقت
 achievement_message_lock = asyncio.Lock()
 
 
@@ -232,7 +231,6 @@ class AchievementBot(commands.Bot):
 
     async def setup_hook(self):
 
-        # إعادة تفعيل أزرار مراجعة الإنجازات المعلقة
         achievement_rows = conn.execute("""
             SELECT id FROM achievements
             WHERE status = 'pending'
@@ -241,7 +239,6 @@ class AchievementBot(commands.Bot):
         for row in achievement_rows:
             self.add_view(ReviewView(row["id"]))
 
-        # إعادة تفعيل أزرار مراجعة الطلبات المعلقة
         request_rows = conn.execute("""
             SELECT id FROM requests
             WHERE status = 'pending'
@@ -250,16 +247,12 @@ class AchievementBot(commands.Bot):
         for row in request_rows:
             self.add_view(RequestReviewView(row["id"]))
 
-        # إعادة تفعيل زر تقديم الإنجاز
         self.add_view(AchievementSubmitView())
 
-        # مزامنة الأوامر
         if GUILD_ID:
             guild = discord.Object(id=GUILD_ID)
-
             self.tree.copy_global_to(guild=guild)
             await self.tree.sync(guild=guild)
-
         else:
             await self.tree.sync()
 
@@ -369,13 +362,12 @@ async def setup_achievement_message():
             WHERE setting_key = 'achievement_submit_message'
         """).fetchone()
 
-        # التأكد من وجود الرسالة القديمة
         if saved_id:
 
             try:
-                message = await channel.fetch_message(
-                    int(saved_id["setting_value"])
-                )
+                message_id = int(saved_id["setting_value"])
+
+                message = await channel.fetch_message(message_id)
 
                 await message.edit(
                     view=AchievementSubmitView()
@@ -387,10 +379,9 @@ async def setup_achievement_message():
             except discord.NotFound:
                 print("رسالة تقديم الإنجازات محذوفة، سيتم إنشاء رسالة جديدة.")
 
-            except (discord.HTTPException, ValueError):
+            except (discord.HTTPException, ValueError, TypeError):
                 print("تعذر الوصول إلى الرسالة القديمة.")
 
-        # إنشاء رسالة جديدة
         embed = discord.Embed(
             title="🏆 تقديم الإنجازات | SF",
             description=(
@@ -402,7 +393,6 @@ async def setup_achievement_message():
         )
 
         try:
-
             message = await channel.send(
                 embed=embed,
                 view=AchievementSubmitView()
@@ -416,7 +406,10 @@ async def setup_achievement_message():
 
             conn.commit()
 
-            print("تم إنشاء رسالة تقديم الإنجازات بنجاح.")
+            print(
+                f"تم إنشاء رسالة تقديم الإنجازات بنجاح. "
+                f"الرقم: {message.id}"
+            )
 
         except discord.HTTPException as error:
             print(f"تعذر إنشاء رسالة تقديم الإنجازات: {error}")
@@ -432,26 +425,66 @@ async def on_raw_message_delete(payload):
     if payload.channel_id != COMMAND_CHANNEL_ID:
         return
 
-    saved = conn.execute("""
-        SELECT setting_value
-        FROM bot_settings
-        WHERE setting_key = 'achievement_submit_message'
-    """).fetchone()
+    async with achievement_message_lock:
 
-    if not saved:
-        return
+        saved = conn.execute("""
+            SELECT setting_value
+            FROM bot_settings
+            WHERE setting_key = 'achievement_submit_message'
+        """).fetchone()
 
-    try:
-        saved_message_id = int(saved["setting_value"])
-    except (ValueError, TypeError):
-        return
+        if not saved:
+            return
 
-    if payload.message_id != saved_message_id:
-        return
+        try:
+            saved_message_id = int(saved["setting_value"])
+        except (ValueError, TypeError):
+            return
 
-    print("تم حذف رسالة تقديم الإنجازات.")
+        if payload.message_id != saved_message_id:
+            return
 
-    await setup_achievement_message()
+        print("تم حذف رسالة تقديم الإنجازات.")
+
+        await asyncio.sleep(2)
+
+        channel = await get_channel(COMMAND_CHANNEL_ID)
+
+        if not channel:
+            print("تعذر العثور على روم الإنجازات.")
+            return
+
+        embed = discord.Embed(
+            title="🏆 تقديم الإنجازات | SF",
+            description=(
+                "يمكن للإداريين تقديم إنجازاتهم من خلال الزر أدناه.\n\n"
+                "اضغط على **تقديم إنجاز**، ثم اكتب شرح الإنجاز، "
+                "وبعدها أرسل صورة تثبت الإنجاز في الروم."
+            ),
+            color=discord.Color.blue()
+        )
+
+        try:
+            new_message = await channel.send(
+                embed=embed,
+                view=AchievementSubmitView()
+            )
+
+            conn.execute("""
+                INSERT OR REPLACE INTO bot_settings
+                (setting_key, setting_value)
+                VALUES ('achievement_submit_message', ?)
+            """, (str(new_message.id),))
+
+            conn.commit()
+
+            print(
+                f"تم استرجاع رسالة تقديم الإنجازات بنجاح. "
+                f"الرقم الجديد: {new_message.id}"
+            )
+
+        except discord.HTTPException as error:
+            print(f"فشل استرجاع رسالة الإنجازات: {error}")
 
 
 # =====================================
