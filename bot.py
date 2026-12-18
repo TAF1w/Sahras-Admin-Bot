@@ -526,7 +526,7 @@ class AchievementSubmitView(discord.ui.View):
         style=discord.ButtonStyle.success,
         emoji="🌴",
         custom_id="leave_request_button",
-        row=1
+        row=0
     )
     async def leave_button(self, interaction, button):
 
@@ -1895,34 +1895,6 @@ async def attendance_history(interaction):
     )
 
     await interaction.response.send_message(embed=embed, ephemeral=True)
-
-
-# =====================================
-# طلبات الإجازة والاستقالة
-# =====================================
-
-@bot.tree.command(name="طلب_اجازة", description="تقديم طلب إجازة")
-async def leave_request(interaction):
-
-    if not is_admin(interaction.user):
-        return await interaction.response.send_message(
-            "هذا الأمر للإدارة فقط.",
-            ephemeral=True
-        )
-
-    await interaction.response.send_modal(RequestModal("leave"))
-
-
-@bot.tree.command(name="طلب_استقالة", description="تقديم طلب استقالة")
-async def resignation_request(interaction):
-
-    if not is_admin(interaction.user):
-        return await interaction.response.send_message(
-            "هذا الأمر للإدارة فقط.",
-            ephemeral=True
-        )
-
-    await interaction.response.send_modal(RequestModal("resignation"))
 
 
 # =====================================
