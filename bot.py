@@ -25,6 +25,7 @@ REVIEW_CHANNEL_ID = 1583133689544573090
 PROMOTION_CHANNEL_ID = 1575282133310767275
 
 ADMIN_ROLE_ID = 1475642432413761791
+ROLE_MANAGER_ID = 1475642432413761791
 REVIEWER_ROLE_IDS = [1475237583582793780]
 
 DB = "achievements.sqlite3"
@@ -92,7 +93,6 @@ CREATE TABLE IF NOT EXISTS requests (
 )
 """)
 
-# إضافة الأعمدة الجديدة لقواعد البيانات القديمة دون حذف البيانات
 request_columns = {
     row["name"]
     for row in conn.execute("PRAGMA table_info(requests)").fetchall()
@@ -393,7 +393,6 @@ class RequestModal(discord.ui.Modal):
         conn.commit()
 
         request_id = cursor.lastrowid
-
         is_leave = self.request_type == "leave"
 
         embed = discord.Embed(
@@ -431,7 +430,6 @@ class RequestModal(discord.ui.Modal):
                 value=reason,
                 inline=False
             )
-
         else:
             embed.add_field(
                 name="سبب الاستقالة",
@@ -451,9 +449,7 @@ class RequestModal(discord.ui.Modal):
             inline=True
         )
 
-        embed.set_footer(
-            text="منتدى الصحاري | SF"
-        )
+        embed.set_footer(text="منتدى الصحاري | SF")
 
         channel = await get_channel(REVIEW_CHANNEL_ID)
 
@@ -482,12 +478,10 @@ class RequestModal(discord.ui.Modal):
 
         await interaction.response.send_message(
             (
-                "✅ تم إرسال طلب الإجازة بنجاح.\n"
-                "سيتم إشعارك عند صدور قرار المراجعة."
+                "✅ تم إرسال طلب الإجازة بنجاح.\nسيتم إشعارك عند صدور قرار المراجعة."
                 if is_leave
                 else
-                "✅ تم إرسال طلب الاستقالة بنجاح.\n"
-                "سيتم إشعارك عند صدور قرار المراجعة."
+                "✅ تم إرسال طلب الاستقالة بنجاح.\nسيتم إشعارك عند صدور قرار المراجعة."
             ),
             ephemeral=True
         )
@@ -548,9 +542,7 @@ class AchievementSubmitView(discord.ui.View):
                 ephemeral=True
             )
 
-        await interaction.response.send_modal(
-            RequestModal("leave")
-        )
+        await interaction.response.send_modal(RequestModal("leave"))
 
     @discord.ui.button(
         label="تقديم طلب استقالة",
@@ -626,7 +618,7 @@ class AchievementDescriptionModal(discord.ui.Modal):
 
 
 # =====================================
-# إنشاء رسالة تقديم الطلبات
+# رسالة تقديم الطلبات
 # =====================================
 
 def submission_embed():
@@ -698,9 +690,7 @@ async def setup_achievement_message():
 
             conn.commit()
 
-            print(
-                f"تم إنشاء رسالة تقديم الطلبات بنجاح. الرقم: {message.id}"
-            )
+            print(f"تم إنشاء رسالة تقديم الطلبات بنجاح. الرقم: {message.id}")
 
         except discord.HTTPException as error:
             print(f"تعذر إنشاء رسالة تقديم الطلبات: {error}")
@@ -759,9 +749,7 @@ async def on_raw_message_delete(payload):
 
             conn.commit()
 
-            print(
-                f"تم استرجاع رسالة تقديم الطلبات. الرقم الجديد: {new_message.id}"
-            )
+            print(f"تم استرجاع رسالة تقديم الطلبات. الرقم الجديد: {new_message.id}")
 
         except discord.HTTPException as error:
             print(f"فشل استرجاع رسالة تقديم الطلبات: {error}")
@@ -795,7 +783,6 @@ async def on_message(message):
                 await message.reply(
                     "انتهت مهلة تقديم الإنجاز. اضغط الزر وابدأ من جديد."
                 )
-
                 return
 
             if not message.attachments:
@@ -809,9 +796,7 @@ async def on_message(message):
                 not attachment.content_type
                 or not attachment.content_type.startswith("image/")
             ):
-                return await message.reply(
-                    "المرفق يجب أن يكون صورة."
-                )
+                return await message.reply("المرفق يجب أن يكون صورة.")
 
             try:
                 image_data = await attachment.read()
@@ -834,8 +819,7 @@ async def on_message(message):
 
             if duplicate:
                 return await message.reply(
-                    "هذه الصورة سبق استخدامها في إنجاز آخر.\n"
-                    "أرسل صورة مختلفة."
+                    "هذه الصورة سبق استخدامها في إنجاز آخر.\nأرسل صورة مختلفة."
                 )
 
             cursor = conn.execute("""
@@ -852,7 +836,6 @@ async def on_message(message):
             conn.commit()
 
             achievement_id = cursor.lastrowid
-
             pending_uploads.pop(user_id, None)
 
             embed = discord.Embed(
@@ -900,15 +883,11 @@ async def on_message(message):
                     allowed_mentions=discord.AllowedMentions(roles=True)
                 )
 
-                await message.reply(
-                    "تم إرسال إنجازك للمراجعة بنجاح."
-                )
+                await message.reply("تم إرسال إنجازك للمراجعة بنجاح.")
 
             else:
-
                 await message.reply(
-                    "تم حفظ الإنجاز، لكن تعذر الوصول إلى روم المراجعة. "
-                    "يرجى إبلاغ الإدارة."
+                    "تم حفظ الإنجاز، لكن تعذر الوصول إلى روم المراجعة. يرجى إبلاغ الإدارة."
                 )
 
     await bot.process_commands(message)
@@ -1007,9 +986,7 @@ class PointsModal(discord.ui.Modal):
             view=None
         )
 
-        member = interaction.guild.get_member(
-            result["user_id"]
-        )
+        member = interaction.guild.get_member(result["user_id"])
 
         if member:
             await send_dm(
@@ -1113,9 +1090,7 @@ class ReviewView(discord.ui.View):
             view=None
         )
 
-        member = interaction.guild.get_member(
-            result["user_id"]
-        )
+        member = interaction.guild.get_member(result["user_id"])
 
         if member:
             await send_dm(
@@ -1202,9 +1177,7 @@ class RequestReviewView(discord.ui.View):
             view=None
         )
 
-        member = interaction.guild.get_member(
-            row["user_id"]
-        )
+        member = interaction.guild.get_member(row["user_id"])
 
         if member:
 
@@ -1246,10 +1219,7 @@ class RequestReviewView(discord.ui.View):
 # أوامر الإنجازات
 # =====================================
 
-@bot.tree.command(
-    name="انجازاتي",
-    description="عرض إنجازاتك ونقاطك"
-)
+@bot.tree.command(name="انجازاتي", description="عرض إنجازاتك ونقاطك")
 async def my_achievements(interaction):
 
     if not is_admin(interaction.user):
@@ -1258,36 +1228,22 @@ async def my_achievements(interaction):
             ephemeral=True
         )
 
-    embed = discord.Embed(
-        title="إنجازاتي",
-        color=discord.Color.blue()
-    )
+    embed = discord.Embed(title="إنجازاتي", color=discord.Color.blue())
 
-    embed.add_field(
-        name="الإداري",
-        value=interaction.user.mention
-    )
-
+    embed.add_field(name="الإداري", value=interaction.user.mention)
     embed.add_field(
         name="عدد الإنجازات المقبولة",
         value=str(get_achievements_count(interaction.user.id))
     )
-
     embed.add_field(
         name="مجموع النقاط",
         value=str(get_points(interaction.user.id))
     )
 
-    await interaction.response.send_message(
-        embed=embed,
-        ephemeral=True
-    )
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
-@bot.tree.command(
-    name="توب",
-    description="عرض أفضل الإداريين بالإنجازات"
-)
+@bot.tree.command(name="توب", description="عرض أفضل الإداريين بالإنجازات")
 async def leaderboard(interaction):
 
     if not is_admin(interaction.user):
@@ -1324,26 +1280,12 @@ async def leaderboard(interaction):
         color=discord.Color.gold()
     )
 
-    await interaction.response.send_message(
-        embed=embed
-    )
+    await interaction.response.send_message(embed=embed)
 
 
-@bot.tree.command(
-    name="اضافة_انجاز",
-    description="إضافة نقاط لإنجاز إداري يدويًا"
-)
-@app_commands.describe(
-    العضو="الإداري",
-    النقاط="عدد النقاط",
-    السبب="سبب الإضافة"
-)
-async def add_achievement(
-    interaction,
-    العضو: discord.Member,
-    النقاط: app_commands.Range[int, 1, 100000],
-    السبب: str
-):
+@bot.tree.command(name="اضافة_انجاز", description="إضافة نقاط لإنجاز إداري يدويًا")
+@app_commands.describe(العضو="الإداري", النقاط="عدد النقاط", السبب="سبب الإضافة")
+async def add_achievement(interaction, العضو: discord.Member, النقاط: app_commands.Range[int, 1, 100000], السبب: str):
 
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
@@ -1366,24 +1308,13 @@ async def add_achievement(
     conn.commit()
 
     await interaction.response.send_message(
-        f"تمت إضافة **{النقاط}** نقطة إلى {العضو.mention}.\n"
-        f"السبب: {السبب}"
+        f"تمت إضافة **{النقاط}** نقطة إلى {العضو.mention}.\nالسبب: {السبب}"
     )
 
 
-@bot.tree.command(
-    name="حذف_انجاز_اداري",
-    description="حذف عدد من إنجازات إداري"
-)
-@app_commands.describe(
-    العضو="الإداري المطلوب",
-    العدد="عدد الإنجازات المراد حذفها"
-)
-async def delete_admin_achievements(
-    interaction,
-    العضو: discord.Member,
-    العدد: app_commands.Range[int, 1, 100]
-):
+@bot.tree.command(name="حذف_انجاز_اداري", description="حذف عدد من إنجازات إداري")
+@app_commands.describe(العضو="الإداري المطلوب", العدد="عدد الإنجازات المراد حذفها")
+async def delete_admin_achievements(interaction, العضو: discord.Member, العدد: app_commands.Range[int, 1, 100]):
 
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
@@ -1397,10 +1328,7 @@ async def delete_admin_achievements(
         WHERE user_id = ? AND status = 'accepted'
         ORDER BY id DESC
         LIMIT ?
-    """, (
-        العضو.id,
-        العدد
-    )).fetchall()
+    """, (العضو.id, العدد)).fetchall()
 
     if len(rows) < العدد:
         return await interaction.response.send_message(
@@ -1410,7 +1338,6 @@ async def delete_admin_achievements(
 
     deleted_points = sum(row["points"] for row in rows)
     ids = [row["id"] for row in rows]
-
     placeholders = ",".join("?" for _ in ids)
 
     conn.execute(
@@ -1426,10 +1353,7 @@ async def delete_admin_achievements(
     )
 
 
-@bot.tree.command(
-    name="تصفير_انجازات_اداري",
-    description="تصفير إنجازات إداري"
-)
+@bot.tree.command(name="تصفير_انجازات_اداري", description="تصفير إنجازات إداري")
 async def reset_member(interaction, العضو: discord.Member):
 
     if not is_reviewer(interaction.user):
@@ -1450,10 +1374,7 @@ async def reset_member(interaction, العضو: discord.Member):
     )
 
 
-@bot.tree.command(
-    name="تصفير_انجازات_الاداره",
-    description="تصفير جميع إنجازات الإدارة"
-)
+@bot.tree.command(name="تصفير_انجازات_الاداره", description="تصفير جميع إنجازات الإدارة")
 async def reset_all(interaction):
 
     if not is_reviewer(interaction.user):
@@ -1474,10 +1395,7 @@ async def reset_all(interaction):
 # إحصائيات الحضور والغياب
 # =====================================
 
-@bot.tree.command(
-    name="احصائيات_الحضور_والغياب",
-    description="عرض إحصائيات حضور الإدارة"
-)
+@bot.tree.command(name="احصائيات_الحضور_والغياب", description="عرض إحصائيات حضور الإدارة")
 async def attendance_statistics(interaction):
 
     if not is_reviewer(interaction.user):
@@ -1501,10 +1419,7 @@ async def attendance_statistics(interaction):
         WHERE end_time IS NULL
     """).fetchall()
 
-    active_by_user = {
-        row["user_id"]: row for row in active_rows
-    }
-
+    active_by_user = {row["user_id"]: row for row in active_rows}
     active_count = len(active_by_user)
 
     registered_users = conn.execute("""
@@ -1512,18 +1427,16 @@ async def attendance_statistics(interaction):
         FROM attendance
     """).fetchall()
 
-    registered_ids = {
-        row["user_id"] for row in registered_users
-    }
+    registered_ids = {row["user_id"] for row in registered_users}
 
     never_registered = sum(
         1 for member in members
         if member.id not in registered_ids
     )
 
-    total_records = conn.execute("""
-        SELECT COUNT(*) FROM attendance
-    """).fetchone()[0]
+    total_records = conn.execute(
+        "SELECT COUNT(*) FROM attendance"
+    ).fetchone()[0]
 
     total_finished = conn.execute("""
         SELECT COUNT(*)
@@ -1537,35 +1450,11 @@ async def attendance_statistics(interaction):
         timestamp=current_time()
     )
 
-    embed.add_field(
-        name="إجمالي الإداريين",
-        value=str(total_admins),
-        inline=True
-    )
-
-    embed.add_field(
-        name="على رأس العمل حاليًا",
-        value=str(active_count),
-        inline=True
-    )
-
-    embed.add_field(
-        name="لم يسجلوا حضورًا",
-        value=str(never_registered),
-        inline=True
-    )
-
-    embed.add_field(
-        name="إجمالي سجلات الحضور",
-        value=str(total_records),
-        inline=True
-    )
-
-    embed.add_field(
-        name="سجلات الانصراف المكتملة",
-        value=str(total_finished),
-        inline=True
-    )
+    embed.add_field(name="إجمالي الإداريين", value=str(total_admins), inline=True)
+    embed.add_field(name="على رأس العمل حاليًا", value=str(active_count), inline=True)
+    embed.add_field(name="لم يسجلوا حضورًا", value=str(never_registered), inline=True)
+    embed.add_field(name="إجمالي سجلات الحضور", value=str(total_records), inline=True)
+    embed.add_field(name="سجلات الانصراف المكتملة", value=str(total_finished), inline=True)
 
     active_text = ""
 
@@ -1579,17 +1468,11 @@ async def attendance_statistics(interaction):
         if start.tzinfo is None:
             start = start.replace(tzinfo=timezone.utc)
 
-        active_text += (
-            f"{name} — بدأ <t:{int(start.timestamp())}:R>\n"
-        )
+        active_text += f"{name} — بدأ <t:{int(start.timestamp())}:R>\n"
 
     embed.add_field(
         name="الإداريون على رأس العمل",
-        value=(
-            active_text[:1024]
-            if active_text
-            else "لا يوجد إداريون على رأس العمل."
-        ),
+        value=active_text[:1024] if active_text else "لا يوجد إداريون على رأس العمل.",
         inline=False
     )
 
@@ -1609,21 +1492,14 @@ async def attendance_statistics(interaction):
         name = member.display_name if member else str(row["user_id"])
 
         seconds = row["total_duration"] or 0
-
         hours = seconds // 3600
         minutes = (seconds % 3600) // 60
 
-        totals_text += (
-            f"**{name}** — {hours} ساعة و{minutes} دقيقة\n"
-        )
+        totals_text += f"**{name}** — {hours} ساعة و{minutes} دقيقة\n"
 
     embed.add_field(
         name="أعلى أوقات الحضور المسجلة",
-        value=(
-            totals_text[:1024]
-            if totals_text
-            else "لا توجد سجلات مكتملة."
-        ),
+        value=totals_text[:1024] if totals_text else "لا توجد سجلات مكتملة.",
         inline=False
     )
 
@@ -1631,31 +1507,20 @@ async def attendance_statistics(interaction):
         text="عدم وجود سجل حضور لا يعني بالضرورة أن الإداري غائب."
     )
 
-    await interaction.followup.send(
-        embed=embed,
-        ephemeral=True
-    )
+    await interaction.followup.send(embed=embed, ephemeral=True)
 
 
 # =====================================
 # نظام الترقيات
 # =====================================
 
-@bot.tree.command(
-    name="ترقية",
-    description="ترقية إداري وتوثيق العملية"
-)
+@bot.tree.command(name="ترقية", description="ترقية إداري وتوثيق العملية")
 @app_commands.describe(
     الإداري="حدد الإداري المراد ترقيته",
     الرتبة_الجديدة="حدد الرتبة الجديدة",
     السبب="اكتب سبب الترقية"
 )
-async def promote(
-    interaction,
-    الإداري: discord.Member,
-    الرتبة_الجديدة: discord.Role,
-    السبب: str
-):
+async def promote(interaction, الإداري: discord.Member, الرتبة_الجديدة: discord.Role, السبب: str):
 
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
@@ -1718,7 +1583,6 @@ async def promote(
     )
 
     try:
-
         await الإداري.add_roles(
             الرتبة_الجديدة,
             reason=f"ترقية بواسطة {interaction.user}"
@@ -1759,56 +1623,18 @@ async def promote(
         timestamp=now
     )
 
-    embed.add_field(
-        name="الإداري",
-        value=الإداري.mention,
-        inline=True
-    )
-
-    embed.add_field(
-        name="الرتبة السابقة",
-        value=old_role_name,
-        inline=True
-    )
-
-    embed.add_field(
-        name="الرتبة الجديدة",
-        value=الرتبة_الجديدة.mention,
-        inline=True
-    )
-
-    embed.add_field(
-        name="سبب الترقية",
-        value=السبب,
-        inline=False
-    )
-
-    embed.add_field(
-        name="المراجع المسؤول",
-        value=interaction.user.mention,
-        inline=True
-    )
-
-    embed.add_field(
-        name="تاريخ الترقية",
-        value=f"<t:{int(now.timestamp())}:F>",
-        inline=True
-    )
-
-    embed.add_field(
-        name="الحالة",
-        value="تمت الترقية بنجاح ✅",
-        inline=False
-    )
-
-    embed.set_footer(
-        text="منتدى الصحاري | السجل الإداري"
-    )
+    embed.add_field(name="الإداري", value=الإداري.mention, inline=True)
+    embed.add_field(name="الرتبة السابقة", value=old_role_name, inline=True)
+    embed.add_field(name="الرتبة الجديدة", value=الرتبة_الجديدة.mention, inline=True)
+    embed.add_field(name="سبب الترقية", value=السبب, inline=False)
+    embed.add_field(name="المراجع المسؤول", value=interaction.user.mention, inline=True)
+    embed.add_field(name="تاريخ الترقية", value=f"<t:{int(now.timestamp())}:F>", inline=True)
+    embed.add_field(name="الحالة", value="تمت الترقية بنجاح ✅", inline=False)
+    embed.set_footer(text="منتدى الصحاري | السجل الإداري")
 
     channel = await get_channel(PROMOTION_CHANNEL_ID)
 
     if channel:
-
         await channel.send(
             content=(
                 f"🎉 إعلان ترقية إدارية | SF\n\n"
@@ -1859,30 +1685,14 @@ async def build_admin_profile(guild, member):
         color=discord.Color.blue()
     )
 
-    embed.add_field(
-        name="الإداري",
-        value=member.mention,
-        inline=False
-    )
-
-    embed.add_field(
-        name="النقاط",
-        value=str(points),
-        inline=True
-    )
-
-    embed.add_field(
-        name="الإنجازات المقبولة",
-        value=str(count),
-        inline=True
-    )
+    embed.add_field(name="الإداري", value=member.mention, inline=False)
+    embed.add_field(name="النقاط", value=str(points), inline=True)
+    embed.add_field(name="الإنجازات المقبولة", value=str(count), inline=True)
 
     embed.add_field(
         name="تاريخ الانضمام",
-        value=discord.utils.format_dt(
-            member.joined_at,
-            style="F"
-        ) if member.joined_at else "غير معروف",
+        value=discord.utils.format_dt(member.joined_at, style="F")
+        if member.joined_at else "غير معروف",
         inline=False
     )
 
@@ -1903,21 +1713,15 @@ async def build_admin_profile(guild, member):
         text = ""
 
         for row in promotions:
-
             text += (
                 f"**{row['old_role']} ← {row['new_role']}**\n"
                 f"السبب: {row['reason']}\n"
                 f"التاريخ: {timestamp_text(row['created_at'])}\n\n"
             )
 
-        embed.add_field(
-            name="آخر الترقيات",
-            value=text[:1024],
-            inline=False
-        )
+        embed.add_field(name="آخر الترقيات", value=text[:1024], inline=False)
 
     else:
-
         embed.add_field(
             name="سجل الترقيات",
             value="لا توجد ترقيات مسجلة.",
@@ -1927,10 +1731,7 @@ async def build_admin_profile(guild, member):
     return embed
 
 
-@bot.tree.command(
-    name="ملفي_الاداري",
-    description="عرض ملفك الإداري"
-)
+@bot.tree.command(name="ملفي_الاداري", description="عرض ملفك الإداري")
 async def my_admin_profile(interaction):
 
     if not is_admin(interaction.user):
@@ -1939,21 +1740,12 @@ async def my_admin_profile(interaction):
             ephemeral=True
         )
 
-    embed = await build_admin_profile(
-        interaction.guild,
-        interaction.user
-    )
+    embed = await build_admin_profile(interaction.guild, interaction.user)
 
-    await interaction.response.send_message(
-        embed=embed,
-        ephemeral=True
-    )
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
-@bot.tree.command(
-    name="ملف_اداري",
-    description="عرض الملف الإداري لعضو"
-)
+@bot.tree.command(name="ملف_اداري", description="عرض الملف الإداري لعضو")
 async def admin_profile(interaction, العضو: discord.Member):
 
     if not is_reviewer(interaction.user):
@@ -1962,25 +1754,16 @@ async def admin_profile(interaction, العضو: discord.Member):
             ephemeral=True
         )
 
-    embed = await build_admin_profile(
-        interaction.guild,
-        العضو
-    )
+    embed = await build_admin_profile(interaction.guild, العضو)
 
-    await interaction.response.send_message(
-        embed=embed,
-        ephemeral=True
-    )
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 # =====================================
 # نظام الحضور والانصراف
 # =====================================
 
-@bot.tree.command(
-    name="تسجيل_حضور",
-    description="تسجيل بداية دوامك"
-)
+@bot.tree.command(name="تسجيل_حضور", description="تسجيل بداية دوامك")
 async def attendance_start(interaction):
 
     if not is_admin(interaction.user):
@@ -2005,24 +1788,17 @@ async def attendance_start(interaction):
     conn.execute("""
         INSERT INTO attendance (user_id, start_time)
         VALUES (?, ?)
-    """, (
-        interaction.user.id,
-        now
-    ))
+    """, (interaction.user.id, now))
 
     conn.commit()
 
     await interaction.response.send_message(
-        f"تم تسجيل حضورك بنجاح.\n"
-        f"وقت الحضور: <t:{int(current_time().timestamp())}:F>",
+        f"تم تسجيل حضورك بنجاح.\nوقت الحضور: <t:{int(current_time().timestamp())}:F>",
         ephemeral=True
     )
 
 
-@bot.tree.command(
-    name="تسجيل_انصراف",
-    description="تسجيل نهاية دوامك"
-)
+@bot.tree.command(name="تسجيل_انصراف", description="تسجيل نهاية دوامك")
 async def attendance_end(interaction):
 
     if not is_admin(interaction.user):
@@ -2045,18 +1821,13 @@ async def attendance_end(interaction):
 
     start = datetime.fromisoformat(active["start_time"])
     end = current_time()
-
     duration = int((end - start).total_seconds())
 
     conn.execute("""
         UPDATE attendance
         SET end_time = ?, duration = ?
         WHERE id = ?
-    """, (
-        end.isoformat(),
-        duration,
-        active["id"]
-    ))
+    """, (end.isoformat(), duration, active["id"]))
 
     conn.commit()
 
@@ -2064,16 +1835,12 @@ async def attendance_end(interaction):
     minutes = (duration % 3600) // 60
 
     await interaction.response.send_message(
-        f"تم تسجيل انصرافك.\n"
-        f"مدة دوامك: **{hours} ساعة و{minutes} دقيقة**",
+        f"تم تسجيل انصرافك.\nمدة دوامك: **{hours} ساعة و{minutes} دقيقة**",
         ephemeral=True
     )
 
 
-@bot.tree.command(
-    name="سجل_حضوري",
-    description="عرض سجل حضورك"
-)
+@bot.tree.command(name="سجل_حضوري", description="عرض سجل حضورك")
 async def attendance_history(interaction):
 
     if not is_admin(interaction.user):
@@ -2127,20 +1894,14 @@ async def attendance_history(interaction):
         value=f"{total // 3600} ساعة و{(total % 3600) // 60} دقيقة"
     )
 
-    await interaction.response.send_message(
-        embed=embed,
-        ephemeral=True
-    )
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 # =====================================
-# أوامر طلبات الإجازة والاستقالة
+# طلبات الإجازة والاستقالة
 # =====================================
 
-@bot.tree.command(
-    name="طلب_اجازة",
-    description="تقديم طلب إجازة"
-)
+@bot.tree.command(name="طلب_اجازة", description="تقديم طلب إجازة")
 async def leave_request(interaction):
 
     if not is_admin(interaction.user):
@@ -2149,15 +1910,10 @@ async def leave_request(interaction):
             ephemeral=True
         )
 
-    await interaction.response.send_modal(
-        RequestModal("leave")
-    )
+    await interaction.response.send_modal(RequestModal("leave"))
 
 
-@bot.tree.command(
-    name="طلب_استقالة",
-    description="تقديم طلب استقالة"
-)
+@bot.tree.command(name="طلب_استقالة", description="تقديم طلب استقالة")
 async def resignation_request(interaction):
 
     if not is_admin(interaction.user):
@@ -2166,28 +1922,16 @@ async def resignation_request(interaction):
             ephemeral=True
         )
 
-    await interaction.response.send_modal(
-        RequestModal("resignation")
-    )
+    await interaction.response.send_modal(RequestModal("resignation"))
 
 
 # =====================================
 # التنبيهات الإدارية
 # =====================================
 
-@bot.tree.command(
-    name="ارسال_تنبيه",
-    description="إرسال تنبيه إداري لعضو"
-)
-@app_commands.describe(
-    العضو="العضو الذي تريد تنبيهه",
-    الرسالة="نص التنبيه"
-)
-async def send_notification(
-    interaction,
-    العضو: discord.Member,
-    الرسالة: str
-):
+@bot.tree.command(name="ارسال_تنبيه", description="إرسال تنبيه إداري لعضو")
+@app_commands.describe(العضو="العضو الذي تريد تنبيهه", الرسالة="نص التنبيه")
+async def send_notification(interaction, العضو: discord.Member, الرسالة: str):
 
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
@@ -2204,18 +1948,13 @@ async def send_notification(
     conn.execute("""
         INSERT INTO notifications (target_id, sender_id, message)
         VALUES (?, ?, ?)
-    """, (
-        العضو.id,
-        interaction.user.id,
-        الرسالة
-    ))
+    """, (العضو.id, interaction.user.id, الرسالة))
 
     conn.commit()
 
     await send_dm(
         العضو,
-        f"📢 **تنبيه إداري**\n\n{الرسالة}\n\n"
-        f"تم الإرسال بواسطة: {interaction.user}"
+        f"📢 **تنبيه إداري**\n\n{الرسالة}\n\nتم الإرسال بواسطة: {interaction.user}"
     )
 
     await interaction.response.send_message(
@@ -2228,21 +1967,13 @@ async def send_notification(
 # السجل الإداري
 # =====================================
 
-@bot.tree.command(
-    name="اضافة_سجل",
-    description="إضافة إجراء إلى السجل الإداري"
-)
+@bot.tree.command(name="اضافة_سجل", description="إضافة إجراء إلى السجل الإداري")
 @app_commands.describe(
     العضو="العضو المستهدف",
     نوع_الإجراء="نوع الإجراء الإداري",
     السبب="سبب الإجراء"
 )
-async def add_admin_record(
-    interaction,
-    العضو: discord.Member,
-    نوع_الإجراء: str,
-    السبب: str
-):
+async def add_admin_record(interaction, العضو: discord.Member, نوع_الإجراء: str, السبب: str):
 
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
@@ -2265,16 +1996,12 @@ async def add_admin_record(
 
     await interaction.response.send_message(
         f"تمت إضافة سجل إداري إلى {العضو.mention}.\n"
-        f"الإجراء: {نوع_الإجراء}\n"
-        f"السبب: {السبب}",
+        f"الإجراء: {نوع_الإجراء}\nالسبب: {السبب}",
         ephemeral=True
     )
 
 
-@bot.tree.command(
-    name="سجل_اداري",
-    description="عرض السجل الإداري لعضو"
-)
+@bot.tree.command(name="سجل_اداري", description="عرض السجل الإداري لعضو")
 async def show_admin_records(interaction, العضو: discord.Member):
 
     if not is_reviewer(interaction.user):
@@ -2300,7 +2027,6 @@ async def show_admin_records(interaction, العضو: discord.Member):
     description = ""
 
     for row in rows:
-
         description += (
             f"**الإجراء:** {row['action']}\n"
             f"**السبب:** {row['reason']}\n"
@@ -2314,10 +2040,482 @@ async def show_admin_records(interaction, العضو: discord.Member):
         color=discord.Color.orange()
     )
 
-    await interaction.response.send_message(
-        embed=embed,
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+# =====================================
+# نظام إدارة الرتب الجديد
+# =====================================
+
+def can_manage_roles(interaction, role):
+
+    guild = interaction.guild
+
+    if guild is None:
+        return False, "هذا الأمر يعمل داخل السيرفر فقط."
+
+    bot_member = guild.me
+
+    if bot_member is None:
+        return False, "تعذر تحديد عضوية البوت داخل السيرفر."
+
+    if not bot_member.guild_permissions.manage_roles:
+        return False, "البوت لا يملك صلاحية إدارة الرتب."
+
+    if role.is_default() or role.managed:
+        return False, "لا يمكن إدارة رتبة @everyone أو الرتب المرتبطة بالتكاملات."
+
+    if role >= bot_member.top_role:
+        return False, "رتبة البوت يجب أن تكون أعلى من الرتبة المطلوبة."
+
+    return True, None
+
+
+def role_manager_check(interaction):
+
+    if not isinstance(interaction.user, discord.Member):
+        return False
+
+    return has_role(interaction.user, [ROLE_MANAGER_ID])
+
+
+class ConfirmMassRoleView(discord.ui.View):
+
+    def __init__(self, role, action):
+        super().__init__(timeout=60)
+        self.role = role
+        self.action = action
+        self.finished = False
+
+    async def interaction_check(self, interaction):
+
+        if not role_manager_check(interaction):
+            await interaction.response.send_message(
+                "هذا التأكيد مخصص لحاملي رتبة الإدارة المحددة فقط.",
+                ephemeral=True
+            )
+            return False
+
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "الشخص الذي بدأ العملية فقط يستطيع تأكيدها.",
+                ephemeral=True
+            )
+            return False
+
+        return True
+
+    async def on_timeout(self):
+
+        for item in self.children:
+            item.disabled = True
+
+        if hasattr(self, "message"):
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass
+
+    @discord.ui.button(
+        label="تأكيد التنفيذ",
+        style=discord.ButtonStyle.danger,
+        emoji="⚠️"
+    )
+    async def confirm(self, interaction, button):
+
+        if self.finished:
+            return await interaction.response.send_message(
+                "تم استخدام هذا التأكيد مسبقًا.",
+                ephemeral=True
+            )
+
+        self.finished = True
+
+        await interaction.response.defer(ephemeral=True)
+
+        guild = interaction.guild
+        bot_member = guild.me
+
+        if not bot_member.guild_permissions.manage_roles:
+            return await interaction.followup.send(
+                "البوت لا يملك صلاحية إدارة الرتب.",
+                ephemeral=True
+            )
+
+        if self.role >= bot_member.top_role:
+            return await interaction.followup.send(
+                "رتبة البوت يجب أن تكون أعلى من الرتبة المطلوبة.",
+                ephemeral=True
+            )
+
+        members = list(guild.members)
+
+        success = 0
+        skipped = 0
+        failed = 0
+
+        for member in members:
+
+            if member.bot:
+                skipped += 1
+                continue
+
+            if member.top_role >= bot_member.top_role:
+                skipped += 1
+                continue
+
+            if member.id == bot_member.id:
+                skipped += 1
+                continue
+
+            try:
+
+                if self.action == "add":
+
+                    if self.role in member.roles:
+                        skipped += 1
+                        continue
+
+                    await member.add_roles(
+                        self.role,
+                        reason=f"إعطاء رتبة جماعي بواسطة {interaction.user}"
+                    )
+
+                else:
+
+                    if self.role not in member.roles:
+                        skipped += 1
+                        continue
+
+                    await member.remove_roles(
+                        self.role,
+                        reason=f"إزالة رتبة جماعي بواسطة {interaction.user}"
+                    )
+
+                success += 1
+
+            except discord.Forbidden:
+                skipped += 1
+
+            except discord.HTTPException:
+                failed += 1
+
+        for item in self.children:
+            item.disabled = True
+
+        try:
+            await interaction.message.edit(view=self)
+        except discord.HTTPException:
+            pass
+
+        action_text = "إعطاء" if self.action == "add" else "إزالة"
+
+        embed = discord.Embed(
+            title=f"نتيجة {action_text} الرتبة للجميع",
+            color=discord.Color.green() if failed == 0 else discord.Color.orange(),
+            timestamp=current_time()
+        )
+
+        embed.add_field(
+            name="الرتبة",
+            value=self.role.mention,
+            inline=False
+        )
+
+        embed.add_field(
+            name="تم بنجاح",
+            value=str(success),
+            inline=True
+        )
+
+        embed.add_field(
+            name="تم تجاوزهم",
+            value=str(skipped),
+            inline=True
+        )
+
+        embed.add_field(
+            name="فشل التنفيذ",
+            value=str(failed),
+            inline=True
+        )
+
+        await interaction.followup.send(
+            embed=embed,
+            ephemeral=True
+        )
+
+    @discord.ui.button(
+        label="إلغاء",
+        style=discord.ButtonStyle.secondary,
+        emoji="✖️"
+    )
+    async def cancel(self, interaction, button):
+
+        self.finished = True
+
+        for item in self.children:
+            item.disabled = True
+
+        await interaction.response.edit_message(
+            content="تم إلغاء العملية.",
+            embed=None,
+            view=self
+        )
+
+
+# =====================================
+# إعطاء رتبة لعضو
+# =====================================
+
+@bot.tree.command(
+    name="اعطاء_رتبة",
+    description="إعطاء رتبة لعضو محدد"
+)
+@app_commands.describe(
+    العضو="العضو المطلوب",
+    الرتبة="الرتبة التي تريد إعطاءها"
+)
+async def give_role(interaction, العضو: discord.Member, الرتبة: discord.Role):
+
+    if not role_manager_check(interaction):
+        return await interaction.response.send_message(
+            "هذا الأمر مخصص لحاملي رتبة الإدارة فقط.",
+            ephemeral=True
+        )
+
+    if العضو.bot:
+        return await interaction.response.send_message(
+            "لا يمكن استخدام هذا الأمر على البوتات.",
+            ephemeral=True
+        )
+
+    if العضو.id == interaction.guild.owner_id:
+        return await interaction.response.send_message(
+            "لا يمكن تعديل رتب مالك السيرفر.",
+            ephemeral=True
+        )
+
+    if العضو.top_role >= interaction.guild.me.top_role:
+        return await interaction.response.send_message(
+            "لا يستطيع البوت تعديل رتب هذا العضو بسبب ترتيب الرتب.",
+            ephemeral=True
+        )
+
+    allowed, error = can_manage_roles(interaction, الرتبة)
+
+    if not allowed:
+        return await interaction.response.send_message(
+            error,
+            ephemeral=True
+        )
+
+    if الرتبة in العضو.roles:
+        return await interaction.response.send_message(
+            "هذا العضو يمتلك الرتبة بالفعل.",
+            ephemeral=True
+        )
+
+    await interaction.response.defer(ephemeral=True)
+
+    try:
+        await العضو.add_roles(
+            الرتبة,
+            reason=f"إعطاء رتبة بواسطة {interaction.user}"
+        )
+
+    except discord.Forbidden:
+        return await interaction.followup.send(
+            "تعذر إعطاء الرتبة. تحقق من صلاحيات البوت وترتيب الرتب.",
+            ephemeral=True
+        )
+
+    except discord.HTTPException:
+        return await interaction.followup.send(
+            "حدث خطأ أثناء إعطاء الرتبة.",
+            ephemeral=True
+        )
+
+    await interaction.followup.send(
+        f"تم إعطاء {العضو.mention} الرتبة {الرتبة.mention} بنجاح.",
         ephemeral=True
     )
+
+
+# =====================================
+# إزالة رتبة من عضو
+# =====================================
+
+@bot.tree.command(
+    name="ازالة_رتبة",
+    description="إزالة رتبة من عضو محدد"
+)
+@app_commands.describe(
+    العضو="العضو المطلوب",
+    الرتبة="الرتبة التي تريد إزالتها"
+)
+async def remove_role(interaction, العضو: discord.Member, الرتبة: discord.Role):
+
+    if not role_manager_check(interaction):
+        return await interaction.response.send_message(
+            "هذا الأمر مخصص لحاملي رتبة الإدارة فقط.",
+            ephemeral=True
+        )
+
+    if العضو.bot:
+        return await interaction.response.send_message(
+            "لا يمكن استخدام هذا الأمر على البوتات.",
+            ephemeral=True
+        )
+
+    if العضو.id == interaction.guild.owner_id:
+        return await interaction.response.send_message(
+            "لا يمكن تعديل رتب مالك السيرفر.",
+            ephemeral=True
+        )
+
+    if العضو.top_role >= interaction.guild.me.top_role:
+        return await interaction.response.send_message(
+            "لا يستطيع البوت تعديل رتب هذا العضو بسبب ترتيب الرتب.",
+            ephemeral=True
+        )
+
+    allowed, error = can_manage_roles(interaction, الرتبة)
+
+    if not allowed:
+        return await interaction.response.send_message(
+            error,
+            ephemeral=True
+        )
+
+    if الرتبة not in العضو.roles:
+        return await interaction.response.send_message(
+            "هذا العضو لا يمتلك الرتبة.",
+            ephemeral=True
+        )
+
+    await interaction.response.defer(ephemeral=True)
+
+    try:
+        await العضو.remove_roles(
+            الرتبة,
+            reason=f"إزالة رتبة بواسطة {interaction.user}"
+        )
+
+    except discord.Forbidden:
+        return await interaction.followup.send(
+            "تعذر إزالة الرتبة. تحقق من صلاحيات البوت وترتيب الرتب.",
+            ephemeral=True
+        )
+
+    except discord.HTTPException:
+        return await interaction.followup.send(
+            "حدث خطأ أثناء إزالة الرتبة.",
+            ephemeral=True
+        )
+
+    await interaction.followup.send(
+        f"تمت إزالة الرتبة {الرتبة.mention} من {العضو.mention} بنجاح.",
+        ephemeral=True
+    )
+
+
+# =====================================
+# إعطاء رتبة لجميع الأعضاء
+# =====================================
+
+@bot.tree.command(
+    name="اعطاء_رتبة_للجميع",
+    description="إعطاء رتبة لجميع أعضاء السيرفر"
+)
+@app_commands.describe(
+    الرتبة="الرتبة التي تريد إعطاءها للجميع"
+)
+async def give_role_everyone(interaction, الرتبة: discord.Role):
+
+    if not role_manager_check(interaction):
+        return await interaction.response.send_message(
+            "هذا الأمر مخصص لحاملي رتبة الإدارة فقط.",
+            ephemeral=True
+        )
+
+    allowed, error = can_manage_roles(interaction, الرتبة)
+
+    if not allowed:
+        return await interaction.response.send_message(
+            error,
+            ephemeral=True
+        )
+
+    view = ConfirmMassRoleView(الرتبة, "add")
+    view.owner_id = interaction.user.id
+
+    embed = discord.Embed(
+        title="⚠️ تأكيد إعطاء رتبة للجميع",
+        description=(
+            f"هل أنت متأكد من إعطاء الرتبة {الرتبة.mention} "
+            f"لجميع الأعضاء القابلين للتعديل في السيرفر؟\n\n"
+            "سيتم استثناء البوتات والأعضاء الذين لا يستطيع البوت تعديل رتبهم."
+        ),
+        color=discord.Color.orange()
+    )
+
+    await interaction.response.send_message(
+        embed=embed,
+        view=view,
+        ephemeral=True
+    )
+
+    view.message = await interaction.original_response()
+
+
+# =====================================
+# إزالة رتبة من جميع الأعضاء
+# =====================================
+
+@bot.tree.command(
+    name="ازالة_رتبة_من_الجميع",
+    description="إزالة رتبة من جميع أعضاء السيرفر"
+)
+@app_commands.describe(
+    الرتبة="الرتبة التي تريد إزالتها من الجميع"
+)
+async def remove_role_everyone(interaction, الرتبة: discord.Role):
+
+    if not role_manager_check(interaction):
+        return await interaction.response.send_message(
+            "هذا الأمر مخصص لحاملي رتبة الإدارة فقط.",
+            ephemeral=True
+        )
+
+    allowed, error = can_manage_roles(interaction, الرتبة)
+
+    if not allowed:
+        return await interaction.response.send_message(
+            error,
+            ephemeral=True
+        )
+
+    view = ConfirmMassRoleView(الرتبة, "remove")
+    view.owner_id = interaction.user.id
+
+    embed = discord.Embed(
+        title="⚠️ تأكيد إزالة رتبة من الجميع",
+        description=(
+            f"هل أنت متأكد من إزالة الرتبة {الرتبة.mention} "
+            f"من جميع الأعضاء الذين يمتلكونها؟\n\n"
+            "سيتم استثناء البوتات والأعضاء الذين لا يستطيع البوت تعديل رتبهم."
+        ),
+        color=discord.Color.orange()
+    )
+
+    await interaction.response.send_message(
+        embed=embed,
+        view=view,
+        ephemeral=True
+    )
+
+    view.message = await interaction.original_response()
 
 
 # =====================================
