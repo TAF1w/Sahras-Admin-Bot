@@ -33,7 +33,6 @@ DB = "achievements.sqlite3"
 if not TOKEN:
     raise RuntimeError("لم يتم العثور على DISCORD_TOKEN")
 
-
 # =====================================
 # قاعدة البيانات
 # =====================================
@@ -134,7 +133,6 @@ CREATE TABLE IF NOT EXISTS bot_settings (
 
 conn.commit()
 
-
 # =====================================
 # الدوال المساعدة
 # =====================================
@@ -144,18 +142,14 @@ def has_role(member, role_ids):
         role.id in role_ids for role in member.roles
     )
 
-
 def is_admin(member):
     return has_role(member, [ADMIN_ROLE_ID])
-
 
 def is_reviewer(member):
     return has_role(member, REVIEWER_ROLE_IDS)
 
-
 def is_staff(member):
     return is_admin(member) or is_reviewer(member)
-
 
 def get_points(user_id):
     result = conn.execute("""
@@ -166,7 +160,6 @@ def get_points(user_id):
 
     return result[0]
 
-
 def get_achievements_count(user_id):
     result = conn.execute("""
         SELECT COUNT(*)
@@ -176,10 +169,8 @@ def get_achievements_count(user_id):
 
     return result[0]
 
-
 def current_time():
     return datetime.now(timezone.utc)
-
 
 def timestamp_text(value):
     try:
@@ -193,7 +184,6 @@ def timestamp_text(value):
     except (ValueError, TypeError):
         return str(value)
 
-
 def add_admin_log(target_id, reviewer_id, action, reason):
     conn.execute("""
         INSERT INTO admin_logs
@@ -202,7 +192,6 @@ def add_admin_log(target_id, reviewer_id, action, reason):
     """, (target_id, reviewer_id, action, reason))
 
     conn.commit()
-
 
 async def get_channel(channel_id):
     channel = bot.get_channel(channel_id)
@@ -215,13 +204,11 @@ async def get_channel(channel_id):
 
     return channel
 
-
 async def send_dm(user, message):
     try:
         await user.send(message)
     except (discord.Forbidden, discord.HTTPException):
         pass
-
 
 # =====================================
 # حالات رفع الإنجازات
@@ -230,7 +217,6 @@ async def send_dm(user, message):
 pending_uploads = {}
 achievement_message_lock = asyncio.Lock()
 
-
 # =====================================
 # إنشاء البوت
 # =====================================
@@ -238,7 +224,6 @@ achievement_message_lock = asyncio.Lock()
 intents = discord.Intents.default()
 intents.members = True
 intents.message_content = True
-
 
 class AchievementBot(commands.Bot):
 
@@ -271,12 +256,10 @@ class AchievementBot(commands.Bot):
 
         print("تمت مزامنة أوامر البوت.")
 
-
 bot = AchievementBot(
     command_prefix="!",
     intents=intents
 )
-
 
 # =====================================
 # نماذج تقديم الطلبات
@@ -486,7 +469,6 @@ class RequestModal(discord.ui.Modal):
             ephemeral=True
         )
 
-
 # =====================================
 # أزرار تقديم الطلبات والإنجازات
 # =====================================
@@ -500,7 +482,7 @@ class AchievementSubmitView(discord.ui.View):
         label="تقديم إنجاز",
         style=discord.ButtonStyle.primary,
         emoji="🏆",
-        custom_id="achievement_submit_button",
+        custom_id="achievement_submit_button_v2",
         row=0
     )
     async def submit(self, interaction, button):
@@ -525,7 +507,7 @@ class AchievementSubmitView(discord.ui.View):
         label="تقديم طلب إجازة",
         style=discord.ButtonStyle.success,
         emoji="🌴",
-        custom_id="leave_request_button",
+        custom_id="leave_request_button_v2",
         row=0
     )
     async def leave_button(self, interaction, button):
@@ -548,8 +530,8 @@ class AchievementSubmitView(discord.ui.View):
         label="تقديم طلب استقالة",
         style=discord.ButtonStyle.danger,
         emoji="📋",
-        custom_id="resignation_request_button",
-        row=1
+        custom_id="resignation_request_button_v2",
+        row=0
     )
     async def resignation_button(self, interaction, button):
 
@@ -568,7 +550,6 @@ class AchievementSubmitView(discord.ui.View):
         await interaction.response.send_modal(
             RequestModal("resignation")
         )
-
 
 # =====================================
 # نموذج شرح الإنجاز
@@ -616,7 +597,6 @@ class AchievementDescriptionModal(discord.ui.Modal):
             ephemeral=True
         )
 
-
 # =====================================
 # رسالة تقديم الطلبات
 # =====================================
@@ -638,7 +618,6 @@ def submission_embed():
         ),
         color=discord.Color.blue()
     )
-
 
 async def setup_achievement_message():
 
@@ -694,7 +673,6 @@ async def setup_achievement_message():
 
         except discord.HTTPException as error:
             print(f"تعذر إنشاء رسالة تقديم الطلبات: {error}")
-
 
 # =====================================
 # مراقبة حذف رسالة تقديم الطلبات
@@ -753,7 +731,6 @@ async def on_raw_message_delete(payload):
 
         except discord.HTTPException as error:
             print(f"فشل استرجاع رسالة تقديم الطلبات: {error}")
-
 
 # =====================================
 # استقبال صور الإنجازات
@@ -892,7 +869,6 @@ async def on_message(message):
 
     await bot.process_commands(message)
 
-
 # =====================================
 # مراجعة الإنجازات
 # =====================================
@@ -993,7 +969,6 @@ class PointsModal(discord.ui.Modal):
                 member,
                 f"تم قبول إنجازك!\nالنقاط المضافة: **{points}**"
             )
-
 
 class ReviewView(discord.ui.View):
 
@@ -1097,7 +1072,6 @@ class ReviewView(discord.ui.View):
                 member,
                 "نعتذر، تم رفض طلب الإنجاز الخاص بك."
             )
-
 
 # =====================================
 # مراجعة طلبات الإجازة والاستقالة
@@ -1214,7 +1188,6 @@ class RequestReviewView(discord.ui.View):
     async def reject(self, interaction, button):
         await self.finish_request(interaction, False)
 
-
 # =====================================
 # أوامر الإنجازات
 # =====================================
@@ -1241,7 +1214,6 @@ async def my_achievements(interaction):
     )
 
     await interaction.response.send_message(embed=embed, ephemeral=True)
-
 
 @bot.tree.command(name="توب", description="عرض أفضل الإداريين بالإنجازات")
 async def leaderboard(interaction):
@@ -1282,7 +1254,6 @@ async def leaderboard(interaction):
 
     await interaction.response.send_message(embed=embed)
 
-
 @bot.tree.command(name="اضافة_انجاز", description="إضافة نقاط لإنجاز إداري يدويًا")
 @app_commands.describe(العضو="الإداري", النقاط="عدد النقاط", السبب="سبب الإضافة")
 async def add_achievement(interaction, العضو: discord.Member, النقاط: app_commands.Range[int, 1, 100000], السبب: str):
@@ -1310,7 +1281,6 @@ async def add_achievement(interaction, العضو: discord.Member, النقاط:
     await interaction.response.send_message(
         f"تمت إضافة **{النقاط}** نقطة إلى {العضو.mention}.\nالسبب: {السبب}"
     )
-
 
 @bot.tree.command(name="حذف_انجاز_اداري", description="حذف عدد من إنجازات إداري")
 @app_commands.describe(العضو="الإداري المطلوب", العدد="عدد الإنجازات المراد حذفها")
@@ -1352,7 +1322,6 @@ async def delete_admin_achievements(interaction, العضو: discord.Member, ا�
         f"النقاط التي أُزيلت: **{deleted_points}**"
     )
 
-
 @bot.tree.command(name="تصفير_انجازات_اداري", description="تصفير إنجازات إداري")
 async def reset_member(interaction, العضو: discord.Member):
 
@@ -1373,7 +1342,6 @@ async def reset_member(interaction, العضو: discord.Member):
         f"تم تصفير إنجازات {العضو.mention}."
     )
 
-
 @bot.tree.command(name="تصفير_انجازات_الاداره", description="تصفير جميع إنجازات الإدارة")
 async def reset_all(interaction):
 
@@ -1389,7 +1357,6 @@ async def reset_all(interaction):
     await interaction.response.send_message(
         "تم تصفير جميع إنجازات الإدارة."
     )
-
 
 # =====================================
 # إحصائيات الحضور والغياب
@@ -1508,7 +1475,6 @@ async def attendance_statistics(interaction):
     )
 
     await interaction.followup.send(embed=embed, ephemeral=True)
-
 
 # =====================================
 # نظام الترقيات
@@ -1662,7 +1628,6 @@ async def promote(interaction, الإداري: discord.Member, الرتبة_ال
         ephemeral=True
     )
 
-
 # =====================================
 # الملف الإداري
 # =====================================
@@ -1730,7 +1695,6 @@ async def build_admin_profile(guild, member):
 
     return embed
 
-
 @bot.tree.command(name="ملفي_الاداري", description="عرض ملفك الإداري")
 async def my_admin_profile(interaction):
 
@@ -1744,7 +1708,6 @@ async def my_admin_profile(interaction):
 
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
-
 @bot.tree.command(name="ملف_اداري", description="عرض الملف الإداري لعضو")
 async def admin_profile(interaction, العضو: discord.Member):
 
@@ -1757,7 +1720,6 @@ async def admin_profile(interaction, العضو: discord.Member):
     embed = await build_admin_profile(interaction.guild, العضو)
 
     await interaction.response.send_message(embed=embed, ephemeral=True)
-
 
 # =====================================
 # نظام الحضور والانصراف
@@ -1796,7 +1758,6 @@ async def attendance_start(interaction):
         f"تم تسجيل حضورك بنجاح.\nوقت الحضور: <t:{int(current_time().timestamp())}:F>",
         ephemeral=True
     )
-
 
 @bot.tree.command(name="تسجيل_انصراف", description="تسجيل نهاية دوامك")
 async def attendance_end(interaction):
@@ -1838,7 +1799,6 @@ async def attendance_end(interaction):
         f"تم تسجيل انصرافك.\nمدة دوامك: **{hours} ساعة و{minutes} دقيقة**",
         ephemeral=True
     )
-
 
 @bot.tree.command(name="سجل_حضوري", description="عرض سجل حضورك")
 async def attendance_history(interaction):
@@ -1896,7 +1856,6 @@ async def attendance_history(interaction):
 
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
-
 # =====================================
 # التنبيهات الإدارية
 # =====================================
@@ -1934,7 +1893,6 @@ async def send_notification(interaction, العضو: discord.Member, الرسا�
         ephemeral=True
     )
 
-
 # =====================================
 # السجل الإداري
 # =====================================
@@ -1971,7 +1929,6 @@ async def add_admin_record(interaction, العضو: discord.Member, نوع_ال�
         f"الإجراء: {نوع_الإجراء}\nالسبب: {السبب}",
         ephemeral=True
     )
-
 
 @bot.tree.command(name="سجل_اداري", description="عرض السجل الإداري لعضو")
 async def show_admin_records(interaction, العضو: discord.Member):
@@ -2014,7 +1971,6 @@ async def show_admin_records(interaction, العضو: discord.Member):
 
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
-
 # =====================================
 # نظام إدارة الرتب الجديد
 # =====================================
@@ -2042,14 +1998,12 @@ def can_manage_roles(interaction, role):
 
     return True, None
 
-
 def role_manager_check(interaction):
 
     if not isinstance(interaction.user, discord.Member):
         return False
 
     return has_role(interaction.user, [ROLE_MANAGER_ID])
-
 
 class ConfirmMassRoleView(discord.ui.View):
 
@@ -2235,7 +2189,6 @@ class ConfirmMassRoleView(discord.ui.View):
             view=self
         )
 
-
 # =====================================
 # إعطاء رتبة لعضو
 # =====================================
@@ -2312,7 +2265,6 @@ async def give_role(interaction, العضو: discord.Member, الرتبة: disco
         f"تم إعطاء {العضو.mention} الرتبة {الرتبة.mention} بنجاح.",
         ephemeral=True
     )
-
 
 # =====================================
 # إزالة رتبة من عضو
@@ -2391,7 +2343,6 @@ async def remove_role(interaction, العضو: discord.Member, الرتبة: dis
         ephemeral=True
     )
 
-
 # =====================================
 # إعطاء رتبة لجميع الأعضاء
 # =====================================
@@ -2439,7 +2390,6 @@ async def give_role_everyone(interaction, الرتبة: discord.Role):
     )
 
     view.message = await interaction.original_response()
-
 
 # =====================================
 # إزالة رتبة من جميع الأعضاء
@@ -2489,7 +2439,6 @@ async def remove_role_everyone(interaction, الرتبة: discord.Role):
 
     view.message = await interaction.original_response()
 
-
 # =====================================
 # تشغيل البوت
 # =====================================
@@ -2500,6 +2449,5 @@ async def on_ready():
     print(f"تم تشغيل بوت الإدارة: {bot.user}")
 
     await setup_achievement_message()
-
 
 bot.run(TOKEN)
