@@ -28,6 +28,11 @@ ADMIN_ROLE_ID = 1475642432413761791
 ROLE_MANAGER_ID = 1475642432413761791
 REVIEWER_ROLE_IDS = [1475237583582793780]
 
+# الرومات الصوتية المؤقتة
+TEMP_CREATE_CHANNEL_ID = 1584535887814070333
+TEMP_CATEGORY_ID = 1576126742483964055
+TEMP_DELETE_DELAY = 10
+
 DB = "achievements.sqlite3"
 
 if not TOKEN:
@@ -131,6 +136,22 @@ CREATE TABLE IF NOT EXISTS bot_settings (
 )
 """)
 
+# قاعدة بيانات الرومات المؤقتة
+conn.execute("""
+CREATE TABLE IF NOT EXISTS temp_voice_rooms (
+    channel_id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL,
+    guild_id INTEGER NOT NULL
+)
+""")
+
+conn.execute("""
+CREATE TABLE IF NOT EXISTS temp_voice_settings (
+    channel_id INTEGER PRIMARY KEY,
+    locked INTEGER DEFAULT 0
+)
+""")
+
 conn.commit()
 
 # =====================================
@@ -142,14 +163,18 @@ def has_role(member, role_ids):
         role.id in role_ids for role in member.roles
     )
 
+
 def is_admin(member):
     return has_role(member, [ADMIN_ROLE_ID])
+
 
 def is_reviewer(member):
     return has_role(member, REVIEWER_ROLE_IDS)
 
+
 def is_staff(member):
     return is_admin(member) or is_reviewer(member)
+
 
 def get_points(user_id):
     result = conn.execute("""
@@ -160,6 +185,7 @@ def get_points(user_id):
 
     return result[0]
 
+
 def get_achievements_count(user_id):
     result = conn.execute("""
         SELECT COUNT(*)
@@ -169,8 +195,10 @@ def get_achievements_count(user_id):
 
     return result[0]
 
+
 def current_time():
     return datetime.now(timezone.utc)
+
 
 def timestamp_text(value):
     try:
@@ -184,6 +212,7 @@ def timestamp_text(value):
     except (ValueError, TypeError):
         return str(value)
 
+
 def add_admin_log(target_id, reviewer_id, action, reason):
     conn.execute("""
         INSERT INTO admin_logs
@@ -192,6 +221,7 @@ def add_admin_log(target_id, reviewer_id, action, reason):
     """, (target_id, reviewer_id, action, reason))
 
     conn.commit()
+
 
 async def get_channel(channel_id):
     channel = bot.get_channel(channel_id)
@@ -204,11 +234,782 @@ async def get_channel(channel_id):
 
     return channel
 
+
 async def send_dm(user, message):
     try:
         await user.send(message)
     except (discord.Forbidden, discord.HTTPException):
         pass
+
+
+# =====================================
+# نظام الرومات الصوتية المؤقتة
+# =====================================
+
+temp_room_delete_tasks = {}
+
+
+def get_temp_room(channel_id):
+    return conn.execute("""
+        SELECT * FROM temp_voice_rooms
+        WHERE channel_id = ?
+    """, (channel_id,)).fetchone()
+
+
+def save_temp_room(channel_id, owner_id, guild_id):
+    conn.execute("""
+        INSERT OR REPLACE INTO temp_voice_rooms
+        (channel_id, owner_id, guild_id)
+        VALUES (?, ?, ?)
+    """, (channel_id, owner_id, guild_id))
+    conn.commit()
+
+
+def update_temp_room_owner(channel_id, owner_id):
+    conn.execute("""
+        UPDATE temp_voice_rooms
+        SET owner_id = ?
+        WHERE channel_id = ?
+    """, (owner_id, channel_id))
+    conn.commit()
+
+
+def delete_temp_room_record(channel_id):
+    conn.execute("""
+        DELETE FROM temp_voice_rooms
+        WHERE channel_id = ?
+    """, (channel_id,))
+
+    conn.execute("""
+        DELETE FROM temp_voice_settings
+        WHERE channel_id = ?
+    """, (channel_id,))
+
+    conn.commit()
+
+
+def is_temp_room_owner(interaction):
+    room = get_temp_room(interaction.channel_id)
+
+    return bool(
+        room
+        and room["owner_id"] == interaction.user.id
+    )
+
+
+def get_temp_room_lock(channel_id):
+    row = conn.execute("""
+        SELECT locked FROM temp_voice_settings
+        WHERE channel_id = ?
+    """, (channel_id,)).fetchone()
+
+    return bool(row["locked"]) if row else False
+
+
+def set_temp_room_lock(channel_id, locked):
+    conn.execute("""
+        INSERT OR REPLACE INTO temp_voice_settings
+        (channel_id, locked)
+        VALUES (?, ?)
+    """, (channel_id, int(locked)))
+
+    conn.commit()
+
+
+async def delete_temp_room_after_delay(channel):
+    try:
+        await asyncio.sleep(TEMP_DELETE_DELAY)
+
+        if channel.members:
+            return
+
+        delete_temp_room_record(channel.id)
+
+        try:
+            await channel.delete(
+                reason="انتهت مهلة الروم الصوتي المؤقت وهو فارغ"
+            )
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            pass
+
+    except asyncio.CancelledError:
+        pass
+
+    finally:
+        temp_room_delete_tasks.pop(channel.id, None)
+
+
+def schedule_temp_room_delete(channel):
+    old_task = temp_room_delete_tasks.get(channel.id)
+
+    if old_task and not old_task.done():
+        old_task.cancel()
+
+    temp_room_delete_tasks[channel.id] = asyncio.create_task(
+        delete_temp_room_after_delay(channel)
+    )
+
+
+def cancel_temp_room_delete(channel_id):
+    task = temp_room_delete_tasks.get(channel_id)
+
+    if task and not task.done():
+        task.cancel()
+
+    temp_room_delete_tasks.pop(channel_id, None)
+
+
+class TempRoomNameModal(discord.ui.Modal):
+
+    def __init__(self, channel):
+        super().__init__(title="تغيير اسم الروم")
+        self.channel = channel
+
+        self.room_name = discord.ui.TextInput(
+            label="اسم الروم الجديد",
+            placeholder="اكتب الاسم الجديد",
+            min_length=2,
+            max_length=90,
+            required=True
+        )
+
+        self.add_item(self.room_name)
+
+    async def on_submit(self, interaction):
+        if not is_temp_room_owner(interaction):
+            return await interaction.response.send_message(
+                "هذه اللوحة مخصصة لمالك الروم فقط.",
+                ephemeral=True
+            )
+
+        try:
+            await self.channel.edit(
+                name=f"غرفة・{self.room_name.value.strip()}"
+            )
+
+            await interaction.response.send_message(
+                "تم تغيير اسم الروم بنجاح.",
+                ephemeral=True
+            )
+
+        except discord.Forbidden:
+            await interaction.response.send_message(
+                "البوت لا يملك صلاحية تعديل الروم.",
+                ephemeral=True
+            )
+
+        except discord.HTTPException:
+            await interaction.response.send_message(
+                "تعذر تغيير اسم الروم.",
+                ephemeral=True
+            )
+
+
+class TempRoomLimitModal(discord.ui.Modal):
+
+    def __init__(self, channel):
+        super().__init__(title="تحديد عدد الأعضاء")
+        self.channel = channel
+
+        self.limit = discord.ui.TextInput(
+            label="العدد المطلوب",
+            placeholder="اكتب رقمًا من 0 إلى 99",
+            min_length=1,
+            max_length=2,
+            required=True
+        )
+
+        self.add_item(self.limit)
+
+    async def on_submit(self, interaction):
+        if not is_temp_room_owner(interaction):
+            return await interaction.response.send_message(
+                "هذه اللوحة مخصصة لمالك الروم فقط.",
+                ephemeral=True
+            )
+
+        try:
+            limit = int(self.limit.value)
+
+            if limit < 0 or limit > 99:
+                raise ValueError
+
+        except ValueError:
+            return await interaction.response.send_message(
+                "اكتب رقمًا صحيحًا من 0 إلى 99.",
+                ephemeral=True
+            )
+
+        try:
+            await self.channel.edit(user_limit=limit)
+
+            await interaction.response.send_message(
+                f"تم تحديد عدد الأعضاء إلى **{limit if limit else 'مفتوح'}**.",
+                ephemeral=True
+            )
+
+        except discord.Forbidden:
+            await interaction.response.send_message(
+                "البوت لا يملك صلاحية تعديل الروم.",
+                ephemeral=True
+            )
+
+        except discord.HTTPException:
+            await interaction.response.send_message(
+                "تعذر تعديل عدد الأعضاء.",
+                ephemeral=True
+            )
+
+
+class TempRoomMemberSelectView(discord.ui.View):
+
+    def __init__(self, channel_id, action):
+        super().__init__(timeout=60)
+
+        self.channel_id = channel_id
+        self.action = action
+
+        self.add_item(
+            TempRoomUserSelect(channel_id, action)
+        )
+
+
+class TempRoomUserSelect(discord.ui.UserSelect):
+
+    def __init__(self, channel_id, action):
+        self.channel_id = channel_id
+        self.action = action
+
+        super().__init__(
+            placeholder="حدد العضو",
+            min_values=1,
+            max_values=1
+        )
+
+    async def callback(self, interaction):
+
+        room = get_temp_room(self.channel_id)
+
+        if not room or room["owner_id"] != interaction.user.id:
+            return await interaction.response.send_message(
+                "هذه اللوحة مخصصة لمالك الروم فقط.",
+                ephemeral=True
+            )
+
+        channel = interaction.guild.get_channel(self.channel_id)
+
+        if not channel:
+            return await interaction.response.send_message(
+                "الروم غير موجود.",
+                ephemeral=True
+            )
+
+        member = self.values[0]
+
+        if not isinstance(member, discord.Member):
+            member = interaction.guild.get_member(member.id)
+
+        if not member:
+            return await interaction.response.send_message(
+                "تعذر العثور على العضو.",
+                ephemeral=True
+            )
+
+        if member.bot:
+            return await interaction.response.send_message(
+                "لا يمكن تنفيذ هذا الإجراء على البوتات.",
+                ephemeral=True
+            )
+
+        if member.id == interaction.user.id:
+            return await interaction.response.send_message(
+                "لا يمكنك تنفيذ هذا الإجراء على نفسك.",
+                ephemeral=True
+            )
+
+        overwrite = channel.overwrites_for(member)
+
+        try:
+
+            if self.action == "add":
+                overwrite.connect = True
+                await channel.set_permissions(
+                    member,
+                    overwrite=overwrite,
+                    reason="إضافة عضو إلى الروم المؤقت"
+                )
+
+                message = f"تم السماح لـ {member.mention} بدخول الروم."
+
+            elif self.action == "remove":
+                overwrite.connect = False
+                await channel.set_permissions(
+                    member,
+                    overwrite=overwrite,
+                    reason="إزالة عضو من الروم المؤقت"
+                )
+
+                if member.voice and member.voice.channel == channel:
+                    await member.move_to(
+                        None,
+                        reason="إزالة العضو من الروم المؤقت"
+                    )
+
+                message = f"تم منع {member.mention} من دخول الروم."
+
+            elif self.action == "mute":
+                if not member.voice or member.voice.channel != channel:
+                    return await interaction.response.send_message(
+                        "العضو ليس داخل الروم.",
+                        ephemeral=True
+                    )
+
+                overwrite.speak = False
+                await channel.set_permissions(
+                    member,
+                    overwrite=overwrite,
+                    reason="كتم عضو في الروم المؤقت"
+                )
+
+                message = f"تم كتم {member.mention} داخل الروم."
+
+            elif self.action == "kick":
+                if not member.voice or member.voice.channel != channel:
+                    return await interaction.response.send_message(
+                        "العضو ليس داخل الروم.",
+                        ephemeral=True
+                    )
+
+                await member.move_to(
+                    None,
+                    reason="طرد عضو من الروم المؤقت"
+                )
+
+                message = f"تم إخراج {member.mention} من الروم."
+
+            elif self.action == "transfer":
+                if not member.voice or member.voice.channel != channel:
+                    return await interaction.response.send_message(
+                        "يجب أن يكون العضو داخل الروم حتى تنقل له الملكية.",
+                        ephemeral=True
+                    )
+
+                update_temp_room_owner(channel.id, member.id)
+
+                message = (
+                    f"تم نقل ملكية الروم إلى {member.mention} بنجاح."
+                )
+
+            else:
+                return await interaction.response.send_message(
+                    "إجراء غير معروف.",
+                    ephemeral=True
+                )
+
+            await interaction.response.send_message(
+                message,
+                ephemeral=True
+            )
+
+        except discord.Forbidden:
+            await interaction.response.send_message(
+                "البوت لا يملك الصلاحيات اللازمة لتنفيذ هذا الإجراء.",
+                ephemeral=True
+            )
+
+        except discord.HTTPException:
+            await interaction.response.send_message(
+                "حدث خطأ أثناء تنفيذ الإجراء.",
+                ephemeral=True
+            )
+
+
+class TempRoomControlView(discord.ui.View):
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    async def interaction_check(self, interaction):
+
+        room = get_temp_room(interaction.channel_id)
+
+        if not room:
+            await interaction.response.send_message(
+                "هذا الروم غير مسجل كروم مؤقت.",
+                ephemeral=True
+            )
+            return False
+
+        if room["owner_id"] != interaction.user.id:
+            await interaction.response.send_message(
+                "التحكم في الروم متاح لمالكه فقط.",
+                ephemeral=True
+            )
+            return False
+
+        return True
+
+    @discord.ui.button(
+        label="قفل الروم",
+        emoji="🔒",
+        style=discord.ButtonStyle.danger,
+        custom_id="temp_room_lock",
+        row=0
+    )
+    async def lock_room(self, interaction, button):
+
+        channel = interaction.channel
+        default_role = interaction.guild.default_role
+
+        overwrite = channel.overwrites_for(default_role)
+        overwrite.connect = False
+
+        try:
+            await channel.set_permissions(
+                default_role,
+                overwrite=overwrite,
+                reason="قفل الروم المؤقت"
+            )
+
+            set_temp_room_lock(channel.id, True)
+
+            await interaction.response.send_message(
+                "تم قفل الروم ومنع الأعضاء من الدخول.",
+                ephemeral=True
+            )
+
+        except discord.Forbidden:
+            await interaction.response.send_message(
+                "البوت لا يملك صلاحية تعديل صلاحيات الروم.",
+                ephemeral=True
+            )
+
+        except discord.HTTPException:
+            await interaction.response.send_message(
+                "تعذر قفل الروم.",
+                ephemeral=True
+            )
+
+    @discord.ui.button(
+        label="فتح الروم",
+        emoji="🔓",
+        style=discord.ButtonStyle.success,
+        custom_id="temp_room_unlock",
+        row=0
+    )
+    async def unlock_room(self, interaction, button):
+
+        channel = interaction.channel
+        default_role = interaction.guild.default_role
+
+        overwrite = channel.overwrites_for(default_role)
+        overwrite.connect = None
+
+        try:
+            await channel.set_permissions(
+                default_role,
+                overwrite=overwrite,
+                reason="فتح الروم المؤقت"
+            )
+
+            set_temp_room_lock(channel.id, False)
+
+            await interaction.response.send_message(
+                "تم فتح الروم والسماح للأعضاء بالدخول.",
+                ephemeral=True
+            )
+
+        except discord.Forbidden:
+            await interaction.response.send_message(
+                "البوت لا يملك صلاحية تعديل صلاحيات الروم.",
+                ephemeral=True
+            )
+
+        except discord.HTTPException:
+            await interaction.response.send_message(
+                "تعذر فتح الروم.",
+                ephemeral=True
+            )
+
+    @discord.ui.button(
+        label="تغيير الاسم",
+        emoji="✏️",
+        style=discord.ButtonStyle.primary,
+        custom_id="temp_room_name",
+        row=0
+    )
+    async def change_name(self, interaction, button):
+
+        await interaction.response.send_modal(
+            TempRoomNameModal(interaction.channel)
+        )
+
+    @discord.ui.button(
+        label="عدد الأعضاء",
+        emoji="👥",
+        style=discord.ButtonStyle.primary,
+        custom_id="temp_room_limit",
+        row=0
+    )
+    async def change_limit(self, interaction, button):
+
+        await interaction.response.send_modal(
+            TempRoomLimitModal(interaction.channel)
+        )
+
+    @discord.ui.button(
+        label="إضافة عضو",
+        emoji="➕",
+        style=discord.ButtonStyle.success,
+        custom_id="temp_room_add",
+        row=1
+    )
+    async def add_member(self, interaction, button):
+
+        await interaction.response.send_message(
+            "حدد العضو الذي تريد السماح له بدخول الروم.",
+            view=TempRoomMemberSelectView(
+                interaction.channel_id,
+                "add"
+            ),
+            ephemeral=True
+        )
+
+    @discord.ui.button(
+        label="إزالة عضو",
+        emoji="➖",
+        style=discord.ButtonStyle.secondary,
+        custom_id="temp_room_remove",
+        row=1
+    )
+    async def remove_member(self, interaction, button):
+
+        await interaction.response.send_message(
+            "حدد العضو الذي تريد منعه من دخول الروم.",
+            view=TempRoomMemberSelectView(
+                interaction.channel_id,
+                "remove"
+            ),
+            ephemeral=True
+        )
+
+    @discord.ui.button(
+        label="كتم عضو",
+        emoji="🔇",
+        style=discord.ButtonStyle.secondary,
+        custom_id="temp_room_mute",
+        row=1
+    )
+    async def mute_member(self, interaction, button):
+
+        await interaction.response.send_message(
+            "حدد العضو الذي تريد كتمه.",
+            view=TempRoomMemberSelectView(
+                interaction.channel_id,
+                "mute"
+            ),
+            ephemeral=True
+        )
+
+    @discord.ui.button(
+        label="طرد عضو",
+        emoji="🚪",
+        style=discord.ButtonStyle.danger,
+        custom_id="temp_room_kick",
+        row=1
+    )
+    async def kick_member(self, interaction, button):
+
+        await interaction.response.send_message(
+            "حدد العضو الذي تريد إخراجه من الروم.",
+            view=TempRoomMemberSelectView(
+                interaction.channel_id,
+                "kick"
+            ),
+            ephemeral=True
+        )
+
+    @discord.ui.button(
+        label="نقل الملكية",
+        emoji="👑",
+        style=discord.ButtonStyle.primary,
+        custom_id="temp_room_transfer",
+        row=2
+    )
+    async def transfer_owner(self, interaction, button):
+
+        await interaction.response.send_message(
+            "حدد العضو الموجود داخل الروم لنقل الملكية إليه.",
+            view=TempRoomMemberSelectView(
+                interaction.channel_id,
+                "transfer"
+            ),
+            ephemeral=True
+        )
+
+    @discord.ui.button(
+        label="إعادة ضبط",
+        emoji="🔄",
+        style=discord.ButtonStyle.secondary,
+        custom_id="temp_room_reset",
+        row=2
+    )
+    async def reset_room(self, interaction, button):
+
+        channel = interaction.channel
+        default_role = interaction.guild.default_role
+
+        try:
+            overwrite = channel.overwrites_for(default_role)
+
+            overwrite.connect = None
+
+            await channel.set_permissions(
+                default_role,
+                overwrite=overwrite,
+                reason="إعادة ضبط إعدادات الروم المؤقت"
+            )
+
+            await channel.edit(
+                name=f"غرفة・{interaction.user.display_name}",
+                user_limit=0
+            )
+
+            set_temp_room_lock(channel.id, False)
+
+            await interaction.response.send_message(
+                "تمت إعادة ضبط اسم الروم والعدد وفتح الدخول.",
+                ephemeral=True
+            )
+
+        except discord.Forbidden:
+            await interaction.response.send_message(
+                "البوت لا يملك الصلاحيات اللازمة لإعادة ضبط الروم.",
+                ephemeral=True
+            )
+
+        except discord.HTTPException:
+            await interaction.response.send_message(
+                "تعذر إعادة ضبط الروم.",
+                ephemeral=True
+            )
+
+
+def temp_room_embed(owner):
+    return discord.Embed(
+        title="🎙️ إدارة الروم الصوتي",
+        description=(
+            f"أهلًا {owner.mention}\n\n"
+            "هذه لوحة التحكم الخاصة برومك الصوتي.\n"
+            "يمكنك إدارة الروم من خلال الأزرار الموجودة بالأسفل.\n\n"
+            "🔒 قفل الروم\n"
+            "🔓 فتح الروم\n"
+            "✏️ تغيير اسم الروم\n"
+            "👥 تحديد عدد الأعضاء\n"
+            "➕ إضافة عضو\n"
+            "➖ إزالة عضو\n"
+            "🔇 كتم عضو\n"
+            "🚪 طرد عضو\n"
+            "👑 نقل الملكية\n"
+            "🔄 إعادة ضبط الإعدادات\n\n"
+            "**تنبيه:** التحكم متاح لمالك الروم فقط."
+        ),
+        color=discord.Color.blurple()
+    )
+
+
+async def create_temp_voice_room(member):
+    guild = member.guild
+
+    category = guild.get_channel(TEMP_CATEGORY_ID)
+    create_channel = guild.get_channel(TEMP_CREATE_CHANNEL_ID)
+
+    if not isinstance(category, discord.CategoryChannel):
+        return
+
+    if not isinstance(create_channel, discord.VoiceChannel):
+        return
+
+    bot_member = guild.get_member(bot.user.id)
+
+    if not bot_member:
+        return
+
+    overwrites = {
+        guild.default_role: discord.PermissionOverwrite(
+            view_channel=True,
+            connect=True
+        ),
+        member: discord.PermissionOverwrite(
+            view_channel=True,
+            connect=True,
+            manage_channels=True,
+            move_members=True,
+            mute_members=True
+        ),
+        bot_member: discord.PermissionOverwrite(
+            view_channel=True,
+            connect=True,
+            manage_channels=True,
+            move_members=True,
+            manage_permissions=True
+        )
+    }
+
+    channel = None
+
+    try:
+        channel = await guild.create_voice_channel(
+            name=f"غرفة・{member.display_name}",
+            category=category,
+            overwrites=overwrites,
+            reason=f"إنشاء روم مؤقت بواسطة {member}"
+        )
+
+        save_temp_room(channel.id, member.id, guild.id)
+
+        await member.move_to(
+            channel,
+            reason="نقل العضو إلى رومه المؤقت"
+        )
+
+        await channel.send(
+            embed=temp_room_embed(member),
+            view=TempRoomControlView()
+        )
+
+    except (discord.Forbidden, discord.HTTPException):
+        if channel:
+            delete_temp_room_record(channel.id)
+
+            try:
+                await channel.delete(
+                    reason="فشل إعداد الروم الصوتي المؤقت"
+                )
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+
+
+@bot.event
+async def on_voice_state_update(member, before, after):
+
+    if member.bot:
+        return
+
+    # دخول روم الإنشاء
+    if after.channel and after.channel.id == TEMP_CREATE_CHANNEL_ID:
+        await create_temp_voice_room(member)
+
+    # إلغاء مؤقت الحذف إذا دخل أحد إلى الروم
+    if after.channel and get_temp_room(after.channel.id):
+        cancel_temp_room_delete(after.channel.id)
+
+    # إذا أصبح الروم السابق فارغًا، يبدأ مؤقت الحذف
+    if before.channel and get_temp_room(before.channel.id):
+
+        if len(before.channel.members) == 0:
+            schedule_temp_room_delete(before.channel)
+
 
 # =====================================
 # حالات رفع الإنجازات
@@ -224,6 +1025,8 @@ achievement_message_lock = asyncio.Lock()
 intents = discord.Intents.default()
 intents.members = True
 intents.message_content = True
+intents.voice_states = True
+
 
 class AchievementBot(commands.Bot):
 
@@ -246,6 +1049,7 @@ class AchievementBot(commands.Bot):
             self.add_view(RequestReviewView(row["id"]))
 
         self.add_view(AchievementSubmitView())
+        self.add_view(TempRoomControlView())
 
         if GUILD_ID:
             guild = discord.Object(id=GUILD_ID)
@@ -255,6 +1059,7 @@ class AchievementBot(commands.Bot):
             await self.tree.sync()
 
         print("تمت مزامنة أوامر البوت.")
+
 
 bot = AchievementBot(
     command_prefix="!",
@@ -469,6 +1274,7 @@ class RequestModal(discord.ui.Modal):
             ephemeral=True
         )
 
+
 # =====================================
 # أزرار تقديم الطلبات والإنجازات
 # =====================================
@@ -551,6 +1357,7 @@ class AchievementSubmitView(discord.ui.View):
             RequestModal("resignation")
         )
 
+
 # =====================================
 # نموذج شرح الإنجاز
 # =====================================
@@ -597,6 +1404,7 @@ class AchievementDescriptionModal(discord.ui.Modal):
             ephemeral=True
         )
 
+
 # =====================================
 # رسالة تقديم الطلبات
 # =====================================
@@ -618,6 +1426,7 @@ def submission_embed():
         ),
         color=discord.Color.blue()
     )
+
 
 async def setup_achievement_message():
 
@@ -673,6 +1482,7 @@ async def setup_achievement_message():
 
         except discord.HTTPException as error:
             print(f"تعذر إنشاء رسالة تقديم الطلبات: {error}")
+
 
 # =====================================
 # مراقبة حذف رسالة تقديم الطلبات
@@ -731,6 +1541,7 @@ async def on_raw_message_delete(payload):
 
         except discord.HTTPException as error:
             print(f"فشل استرجاع رسالة تقديم الطلبات: {error}")
+
 
 # =====================================
 # استقبال صور الإنجازات
@@ -869,6 +1680,7 @@ async def on_message(message):
 
     await bot.process_commands(message)
 
+
 # =====================================
 # مراجعة الإنجازات
 # =====================================
@@ -969,6 +1781,7 @@ class PointsModal(discord.ui.Modal):
                 member,
                 f"تم قبول إنجازك!\nالنقاط المضافة: **{points}**"
             )
+
 
 class ReviewView(discord.ui.View):
 
@@ -1072,6 +1885,7 @@ class ReviewView(discord.ui.View):
                 member,
                 "نعتذر، تم رفض طلب الإنجاز الخاص بك."
             )
+
 
 # =====================================
 # مراجعة طلبات الإجازة والاستقالة
@@ -1188,6 +2002,7 @@ class RequestReviewView(discord.ui.View):
     async def reject(self, interaction, button):
         await self.finish_request(interaction, False)
 
+
 # =====================================
 # أوامر الإنجازات
 # =====================================
@@ -1214,6 +2029,7 @@ async def my_achievements(interaction):
     )
 
     await interaction.response.send_message(embed=embed, ephemeral=True)
+
 
 @bot.tree.command(name="توب", description="عرض أفضل الإداريين بالإنجازات")
 async def leaderboard(interaction):
@@ -1254,6 +2070,7 @@ async def leaderboard(interaction):
 
     await interaction.response.send_message(embed=embed)
 
+
 @bot.tree.command(name="اضافة_انجاز", description="إضافة نقاط لإنجاز إداري يدويًا")
 @app_commands.describe(العضو="الإداري", النقاط="عدد النقاط", السبب="سبب الإضافة")
 async def add_achievement(interaction, العضو: discord.Member, النقاط: app_commands.Range[int, 1, 100000], السبب: str):
@@ -1281,6 +2098,7 @@ async def add_achievement(interaction, العضو: discord.Member, النقاط:
     await interaction.response.send_message(
         f"تمت إضافة **{النقاط}** نقطة إلى {العضو.mention}.\nالسبب: {السبب}"
     )
+
 
 @bot.tree.command(name="حذف_انجاز_اداري", description="حذف عدد من إنجازات إداري")
 @app_commands.describe(العضو="الإداري المطلوب", العدد="عدد الإنجازات المراد حذفها")
@@ -1322,6 +2140,7 @@ async def delete_admin_achievements(interaction, العضو: discord.Member, ا�
         f"النقاط التي أُزيلت: **{deleted_points}**"
     )
 
+
 @bot.tree.command(name="تصفير_انجازات_اداري", description="تصفير إنجازات إداري")
 async def reset_member(interaction, العضو: discord.Member):
 
@@ -1342,6 +2161,7 @@ async def reset_member(interaction, العضو: discord.Member):
         f"تم تصفير إنجازات {العضو.mention}."
     )
 
+
 @bot.tree.command(name="تصفير_انجازات_الاداره", description="تصفير جميع إنجازات الإدارة")
 async def reset_all(interaction):
 
@@ -1357,6 +2177,7 @@ async def reset_all(interaction):
     await interaction.response.send_message(
         "تم تصفير جميع إنجازات الإدارة."
     )
+
 
 # =====================================
 # إحصائيات الحضور والغياب
@@ -1475,6 +2296,7 @@ async def attendance_statistics(interaction):
     )
 
     await interaction.followup.send(embed=embed, ephemeral=True)
+
 
 # =====================================
 # نظام الترقيات
@@ -1628,6 +2450,7 @@ async def promote(interaction, الإداري: discord.Member, الرتبة_ال
         ephemeral=True
     )
 
+
 # =====================================
 # الملف الإداري
 # =====================================
@@ -1695,6 +2518,7 @@ async def build_admin_profile(guild, member):
 
     return embed
 
+
 @bot.tree.command(name="ملفي_الاداري", description="عرض ملفك الإداري")
 async def my_admin_profile(interaction):
 
@@ -1708,6 +2532,7 @@ async def my_admin_profile(interaction):
 
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
+
 @bot.tree.command(name="ملف_اداري", description="عرض الملف الإداري لعضو")
 async def admin_profile(interaction, العضو: discord.Member):
 
@@ -1720,6 +2545,7 @@ async def admin_profile(interaction, العضو: discord.Member):
     embed = await build_admin_profile(interaction.guild, العضو)
 
     await interaction.response.send_message(embed=embed, ephemeral=True)
+
 
 # =====================================
 # نظام الحضور والانصراف
@@ -1758,6 +2584,7 @@ async def attendance_start(interaction):
         f"تم تسجيل حضورك بنجاح.\nوقت الحضور: <t:{int(current_time().timestamp())}:F>",
         ephemeral=True
     )
+
 
 @bot.tree.command(name="تسجيل_انصراف", description="تسجيل نهاية دوامك")
 async def attendance_end(interaction):
@@ -1799,6 +2626,7 @@ async def attendance_end(interaction):
         f"تم تسجيل انصرافك.\nمدة دوامك: **{hours} ساعة و{minutes} دقيقة**",
         ephemeral=True
     )
+
 
 @bot.tree.command(name="سجل_حضوري", description="عرض سجل حضورك")
 async def attendance_history(interaction):
@@ -1856,6 +2684,7 @@ async def attendance_history(interaction):
 
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
+
 # =====================================
 # التنبيهات الإدارية
 # =====================================
@@ -1893,6 +2722,7 @@ async def send_notification(interaction, العضو: discord.Member, الرسا�
         ephemeral=True
     )
 
+
 # =====================================
 # السجل الإداري
 # =====================================
@@ -1929,6 +2759,7 @@ async def add_admin_record(interaction, العضو: discord.Member, نوع_ال�
         f"الإجراء: {نوع_الإجراء}\nالسبب: {السبب}",
         ephemeral=True
     )
+
 
 @bot.tree.command(name="سجل_اداري", description="عرض السجل الإداري لعضو")
 async def show_admin_records(interaction, العضو: discord.Member):
@@ -1971,6 +2802,7 @@ async def show_admin_records(interaction, العضو: discord.Member):
 
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
+
 # =====================================
 # نظام إدارة الرتب الجديد
 # =====================================
@@ -1982,7 +2814,7 @@ def can_manage_roles(interaction, role):
     if guild is None:
         return False, "هذا الأمر يعمل داخل السيرفر فقط."
 
-    bot_member = guild.me
+    bot_member = guild.get_member(bot.user.id)
 
     if bot_member is None:
         return False, "تعذر تحديد عضوية البوت داخل السيرفر."
@@ -1998,12 +2830,14 @@ def can_manage_roles(interaction, role):
 
     return True, None
 
+
 def role_manager_check(interaction):
 
     if not isinstance(interaction.user, discord.Member):
         return False
 
     return has_role(interaction.user, [ROLE_MANAGER_ID])
+
 
 class ConfirmMassRoleView(discord.ui.View):
 
@@ -2012,6 +2846,7 @@ class ConfirmMassRoleView(discord.ui.View):
         self.role = role
         self.action = action
         self.finished = False
+        self.owner_id = None
 
     async def interaction_check(self, interaction):
 
@@ -2060,9 +2895,9 @@ class ConfirmMassRoleView(discord.ui.View):
         await interaction.response.defer(ephemeral=True)
 
         guild = interaction.guild
-        bot_member = guild.me
+        bot_member = guild.get_member(bot.user.id)
 
-        if not bot_member.guild_permissions.manage_roles:
+        if not bot_member or not bot_member.guild_permissions.manage_roles:
             return await interaction.followup.send(
                 "البوت لا يملك صلاحية إدارة الرتب.",
                 ephemeral=True
@@ -2189,6 +3024,7 @@ class ConfirmMassRoleView(discord.ui.View):
             view=self
         )
 
+
 # =====================================
 # إعطاء رتبة لعضو
 # =====================================
@@ -2221,7 +3057,9 @@ async def give_role(interaction, العضو: discord.Member, الرتبة: disco
             ephemeral=True
         )
 
-    if العضو.top_role >= interaction.guild.me.top_role:
+    bot_member = interaction.guild.get_member(bot.user.id)
+
+    if not bot_member or العضو.top_role >= bot_member.top_role:
         return await interaction.response.send_message(
             "لا يستطيع البوت تعديل رتب هذا العضو بسبب ترتيب الرتب.",
             ephemeral=True
@@ -2266,6 +3104,7 @@ async def give_role(interaction, العضو: discord.Member, الرتبة: disco
         ephemeral=True
     )
 
+
 # =====================================
 # إزالة رتبة من عضو
 # =====================================
@@ -2298,7 +3137,9 @@ async def remove_role(interaction, العضو: discord.Member, الرتبة: dis
             ephemeral=True
         )
 
-    if العضو.top_role >= interaction.guild.me.top_role:
+    bot_member = interaction.guild.get_member(bot.user.id)
+
+    if not bot_member or العضو.top_role >= bot_member.top_role:
         return await interaction.response.send_message(
             "لا يستطيع البوت تعديل رتب هذا العضو بسبب ترتيب الرتب.",
             ephemeral=True
@@ -2342,6 +3183,7 @@ async def remove_role(interaction, العضو: discord.Member, الرتبة: dis
         f"تمت إزالة الرتبة {الرتبة.mention} من {العضو.mention} بنجاح.",
         ephemeral=True
     )
+
 
 # =====================================
 # إعطاء رتبة لجميع الأعضاء
@@ -2391,6 +3233,7 @@ async def give_role_everyone(interaction, الرتبة: discord.Role):
 
     view.message = await interaction.original_response()
 
+
 # =====================================
 # إزالة رتبة من جميع الأعضاء
 # =====================================
@@ -2439,6 +3282,7 @@ async def remove_role_everyone(interaction, الرتبة: discord.Role):
 
     view.message = await interaction.original_response()
 
+
 # =====================================
 # تشغيل البوت
 # =====================================
@@ -2449,5 +3293,6 @@ async def on_ready():
     print(f"تم تشغيل بوت الإدارة: {bot.user}")
 
     await setup_achievement_message()
+
 
 bot.run(TOKEN)
