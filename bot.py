@@ -990,27 +990,6 @@ async def create_temp_voice_room(member):
                 pass
 
 
-@bot.event
-async def on_voice_state_update(member, before, after):
-
-    if member.bot:
-        return
-
-    # دخول روم الإنشاء
-    if after.channel and after.channel.id == TEMP_CREATE_CHANNEL_ID:
-        await create_temp_voice_room(member)
-
-    # إلغاء مؤقت الحذف إذا دخل أحد إلى الروم
-    if after.channel and get_temp_room(after.channel.id):
-        cancel_temp_room_delete(after.channel.id)
-
-    # إذا أصبح الروم السابق فارغًا، يبدأ مؤقت الحذف
-    if before.channel and get_temp_room(before.channel.id):
-
-        if len(before.channel.members) == 0:
-            schedule_temp_room_delete(before.channel)
-
-
 # =====================================
 # حالات رفع الإنجازات
 # =====================================
@@ -1065,6 +1044,28 @@ bot = AchievementBot(
     command_prefix="!",
     intents=intents
 )
+
+
+@bot.event
+async def on_voice_state_update(member, before, after):
+
+    if member.bot:
+        return
+
+    # دخول روم الإنشاء
+    if after.channel and after.channel.id == TEMP_CREATE_CHANNEL_ID:
+        await create_temp_voice_room(member)
+
+    # إلغاء مؤقت الحذف إذا دخل أحد إلى الروم
+    if after.channel and get_temp_room(after.channel.id):
+        cancel_temp_room_delete(after.channel.id)
+
+    # إذا أصبح الروم السابق فارغًا، يبدأ مؤقت الحذف
+    if before.channel and get_temp_room(before.channel.id):
+
+        if len(before.channel.members) == 0:
+            schedule_temp_room_delete(before.channel)
+
 
 # =====================================
 # نماذج تقديم الطلبات
