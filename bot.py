@@ -1030,6 +1030,9 @@ class AchievementBot(commands.Bot):
         self.add_view(AchievementSubmitView())
         self.add_view(TempRoomControlView())
 
+        # استعادة لوحات ومراجعات التقديمات بعد إعادة تشغيل البوت
+        await register_application_views(self)
+
         if GUILD_ID:
             guild = discord.Object(id=GUILD_ID)
             self.tree.copy_global_to(guild=guild)
@@ -3284,6 +3287,379 @@ async def remove_role_everyone(interaction, الرتبة: discord.Role):
     view.message = await interaction.original_response()
 
 
+
+# =====================================================================
+# نظام التقديمات | الهوية الوطنية - الهوست - وزارة الداخلية - البلدية
+# =====================================================================
+
+APPLICATION_GUILD_ID = 1475202108457484481
+APPLICATION_TIMEOUT = 600
+APPLICATION_MAX_IMAGE_SIZE = 8 * 1024 * 1024
+BLACKLIST_ROLE_ID = 1475642432413761791
+
+APPLICATION_TYPES = {
+    "host": {
+        "name": "الهوست", "emoji": "🎙️",
+        "panel_channel": 1576510555387330734,
+        "review_channel": 1575961144340783134,
+        "review_roles": [1576500805886812312, 1576500971373199540],
+        "accept_roles": [int(x) for x in os.getenv("APPLICATION_HOST_ACCEPT_ROLE_IDS", "").split(",") if x.strip().isdigit()],
+        "description": "التقديم على طاقم الهوست في منتدى الصحاري.",
+    },
+    "interior": {
+        "name": "وزارة الداخلية", "emoji": "🚔",
+        "panel_channel": 1576510589620985866,
+        "review_channel": 1577125673355575386,
+        "review_roles": [1576506076453404772],
+        "accept_roles": [int(x) for x in os.getenv("APPLICATION_INTERIOR_ACCEPT_ROLE_IDS", "").split(",") if x.strip().isdigit()],
+        "description": "التقديم على وزارة الداخلية.",
+    },
+    "municipality": {
+        "name": "البلدية", "emoji": "🏛️",
+        "panel_channel": 1576510761189114036,
+        "review_channel": 1575961465771266208,
+        "review_roles": [1576504113724915792, 1576503959143718963],
+        "accept_roles": [int(x) for x in os.getenv("APPLICATION_MUNICIPALITY_ACCEPT_ROLE_IDS", "").split(",") if x.strip().isdigit()],
+        "description": "التقديم على البلدية.",
+    },
+    "national_id": {
+        "name": "الهوية الوطنية", "emoji": "🪪",
+        "panel_channel": 1475657914986401792,
+        "review_channel": 1475652490392502302,
+        "review_roles": [1475642432413761791],
+        "accept_roles": [int(x) for x in os.getenv("APPLICATION_NATIONAL_ID_ACCEPT_ROLE_IDS", "").split(",") if x.strip().isdigit()],
+        "description": "التقديم على إصدار الهوية الوطنية.",
+    },
+}
+
+HOST_PLEDGE = "أتعهّد بالالتزام بقوانين منتدى الصحاري وأنظمته، واحترام جميع الأعضاء والإداريين، وعدم إساءة استخدام الصلاحيات أو استغلالها، والمحافظة على سمعة المنتدى وممتلكاته، وأتحمل مسؤولية أي مخالفة تصدر مني."
+INTERIOR_PLEDGE = "أقسم بالله العظيم أن ألتزم بأنظمة وقوانين منتدى الصحاري ووزارة الداخلية، وأن أؤدي مهامي بأمانة وعدل، وأحافظ على السرية، وأحترم الجميع، وألا أستغل منصبي أو صلاحياتي لأي غرض شخصي."
+NATIONAL_ID_PLEDGE = "أقسم بالله العظيم أن أحافظ على سرية أكواد الرولات وعدم تسريبها أو مشاركتها مع أي شخص، وألتزم بأنظمة منتدى الصحاري، وأتعهد بعدم العبث بالرولات أو الإساءة إلى أي عضو أو التقليل منه."
+
+APPLICATION_QUESTIONS = {
+    "national_id": [
+        ("name", "اسمك", "text"),
+        ("age", "عمرك", "text"),
+        ("roblox_username", "يوزر حسابك في روبلوكس", "roblox"),
+        ("roblox_image", "صورة حسابك في روبلوكس", "image"),
+        ("server_source", "كيف عرفت السيرفر؟", "text"),
+        ("pledge", NATIONAL_ID_PLEDGE, "pledge"),
+    ],
+    "host": [
+        ("name", "الاسم الكريم", "text"),
+        ("role_experience", "خبراتك في الرولات", "text"),
+        ("police_gamepass", "معك قيم باس الشرطة في عالم / محاكي / GV؟", "text"),
+        ("gamepass_image", "أرسل صورة قيم باس عالم / محاكي / GV", "image"),
+        ("private_server_image", "أرسل صورة للسيرفر الخاص إذا كان سيرفرك GV (اختياري)", "optional_image"),
+        ("pledge", HOST_PLEDGE, "pledge"),
+    ],
+    "interior": [
+        ("name", "الاسم الكريم", "text"),
+        ("military_experience", "خبراتك العسكرية", "text"),
+        ("previous_work", "هل قد اشتغلت عسكري في سيرفرات أخرى؟ وضّح خبرتك", "text"),
+        ("police_package", "هل معك حزمة شرطة؟", "text"),
+        ("pledge", INTERIOR_PLEDGE, "pledge"),
+    ],
+    "municipality": [
+        ("name", "الاسم الكريم", "text"),
+        ("device", "نوع الجهاز", "text"),
+        ("experience", "ما خبراتك؟", "text"),
+        ("previous_work", "هل قد اشتغلت في البلدية في سيرفرات أخرى؟", "text"),
+        ("commitment", "هل أنت مستعد تتعهد أنك ما تخرب؟", "text"),
+        ("pledge", HOST_PLEDGE, "pledge"),
+        ("police_package", "هل لديك حزمة شرطة؟", "text"),
+    ],
+}
+
+conn.execute("""CREATE TABLE IF NOT EXISTS applications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    application_type TEXT NOT NULL,
+    answers_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    review_message_id INTEGER,
+    reviewer_id INTEGER,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_at TEXT
+)""")
+conn.execute("""CREATE TABLE IF NOT EXISTS application_blacklist (
+    user_id INTEGER PRIMARY KEY,
+    reason TEXT NOT NULL,
+    added_by INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+)""")
+conn.execute("""CREATE TABLE IF NOT EXISTS national_id_usernames (
+    normalized_username TEXT PRIMARY KEY,
+    original_username TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    application_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+)""")
+conn.execute("""CREATE TABLE IF NOT EXISTS application_panel_messages (
+    application_type TEXT PRIMARY KEY,
+    channel_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL
+)""")
+conn.commit()
+
+
+def application_has_role(member, role_ids):
+    return isinstance(member, discord.Member) and any(r.id in role_ids for r in member.roles)
+
+
+def application_is_blacklisted(user_id):
+    return conn.execute("SELECT 1 FROM application_blacklist WHERE user_id=?", (user_id,)).fetchone() is not None
+
+
+def normalize_roblox_username(value):
+    return "".join(value.strip().lstrip("@").split()).casefold()
+
+
+async def send_application_dm(user, content):
+    try:
+        await user.send(content)
+        return True
+    except (discord.Forbidden, discord.HTTPException):
+        return False
+
+
+async def receive_application_answer(user, question_type, label):
+    if question_type in ("image", "optional_image"):
+        instruction = "أرسل صورة كمرفق هنا." if question_type == "image" else "أرسل صورة كمرفق، أو اكتب **تخطي** إذا ما عندك صورة."
+    elif question_type == "roblox":
+        instruction = "اكتب اسم المستخدم في روبلوكس بدون رابط."
+    elif question_type == "pledge":
+        instruction = "اكتب **أوافق** للموافقة على التعهد، أو **رفض** لإلغاء التقديم."
+    else:
+        instruction = "اكتب إجابتك برسالة واحدة."
+    await user.send(f"**السؤال:** {label}\n{instruction}\n\nلديك 10 دقائق للإجابة.")
+
+    def check(message):
+        return message.author.id == user.id and isinstance(message.channel, discord.DMChannel)
+
+    try:
+        message = await bot.wait_for("message", timeout=APPLICATION_TIMEOUT, check=check)
+    except asyncio.TimeoutError:
+        raise ValueError("انتهى الوقت المحدد للإجابة (10 دقائق).")
+
+    if question_type == "optional_image" and message.content.strip().casefold() in {"تخطي", "skip", "ما عندي"}:
+        return "لم يتم إرفاق صورة."
+    if question_type in ("image", "optional_image"):
+        if not message.attachments:
+            raise ValueError("لازم ترسل صورة كمرفق. أعد التقديم وحاول مرة ثانية." if question_type == "image" else "أرسل صورة أو اكتب تخطي.")
+        attachment = message.attachments[0]
+        if attachment.size > APPLICATION_MAX_IMAGE_SIZE:
+            raise ValueError("حجم الصورة أكبر من 8 ميجابايت.")
+        if not (attachment.content_type or "").startswith("image/"):
+            raise ValueError("المرفق لازم يكون صورة.")
+        return attachment.url
+    answer = message.content.strip()
+    if not answer:
+        raise ValueError("الإجابة فارغة.")
+    if question_type == "pledge" and answer.casefold() not in {"أوافق", "اوافق", "موافق", "نعم"}:
+        raise ValueError("لم توافق على التعهد، تم إلغاء التقديم.")
+    if len(answer) > 1500:
+        raise ValueError("الإجابة طويلة جدًا، الحد 1500 حرف.")
+    return answer
+
+
+async def run_application(interaction, application_type):
+    cfg = APPLICATION_TYPES[application_type]
+    user = interaction.user
+    if application_is_blacklisted(user.id):
+        return await interaction.response.send_message("⛔ أنت موجود في البلاك ليست ولا يمكنك التقديم على أي قسم.", ephemeral=True)
+    existing = conn.execute("SELECT id FROM applications WHERE user_id=? AND application_type=? AND status='pending'", (user.id, application_type)).fetchone()
+    if existing:
+        return await interaction.response.send_message("لديك تقديم قيد المراجعة لهذا القسم بالفعل.", ephemeral=True)
+    if application_type == "national_id":
+        # لا يسمح بتقديم هوية ثانية للحساب نفسه، حتى لو كان الطلب السابق مرفوضًا.
+        old = conn.execute("SELECT id FROM applications WHERE user_id=? AND application_type='national_id' LIMIT 1", (user.id,)).fetchone()
+        if old:
+            return await interaction.response.send_message("سبق لك تقديم طلب هوية وطنية، ولا يمكن تكرار التقديم.", ephemeral=True)
+    await interaction.response.send_message("📩 أرسلت لك أسئلة التقديم بالخاص. أكملها خلال 10 دقائق لكل سؤال.", ephemeral=True)
+    try:
+        await user.send(f"**نظام تقديم {cfg['name']} | SF**\nجاوب عن الأسئلة بالترتيب. تقدر تلغي بكتابة رفض عند سؤال التعهد.")
+    except discord.Forbidden:
+        return await interaction.followup.send("ما قدرت أراسلك بالخاص. فعّل استقبال الرسائل الخاصة من أعضاء السيرفر ثم حاول.", ephemeral=True)
+
+    answers = {}
+    try:
+        for key, label, qtype in APPLICATION_QUESTIONS[application_type]:
+            answers[key] = await receive_application_answer(user, qtype, label)
+    except ValueError as exc:
+        await send_application_dm(user, f"❌ تم إلغاء التقديم: {exc}")
+        return
+    except discord.HTTPException:
+        await send_application_dm(user, "❌ تعذر إكمال التقديم بسبب مشكلة في الرسائل. حاول لاحقًا.")
+        return
+
+    if application_is_blacklisted(user.id):
+        await send_application_dm(user, "⛔ تم إيقاف التقديم بسبب إضافتك إلى البلاك ليست.")
+        return
+    if application_type == "national_id":
+        normalized = normalize_roblox_username(answers.get("roblox_username", ""))
+        if not normalized:
+            await send_application_dm(user, "❌ اسم روبلوكس غير صالح.")
+            return
+        if conn.execute("SELECT 1 FROM national_id_usernames WHERE normalized_username=?", (normalized,)).fetchone():
+            await send_application_dm(user, "❌ اسم حساب روبلوكس هذا سبق استخدامه في طلب هوية ولا يمكن استخدامه مرة أخرى.")
+            return
+
+    cur = conn.execute("INSERT INTO applications (guild_id,user_id,application_type,answers_json) VALUES (?,?,?,?)", (APPLICATION_GUILD_ID, user.id, application_type, __import__('json').dumps(answers, ensure_ascii=False)))
+    application_id = cur.lastrowid
+    if application_type == "national_id":
+        conn.execute("INSERT INTO national_id_usernames (normalized_username,original_username,user_id,application_id) VALUES (?,?,?,?)", (normalize_roblox_username(answers['roblox_username']), answers['roblox_username'], user.id, application_id))
+    conn.commit()
+
+    review_channel = bot.get_channel(cfg["review_channel"])
+    if review_channel is None:
+        try:
+            review_channel = await bot.fetch_channel(cfg["review_channel"])
+        except discord.HTTPException:
+            conn.execute("UPDATE applications SET status='error' WHERE id=?", (application_id,)); conn.commit()
+            return await send_application_dm(user, "❌ تعذر إرسال طلبك لقناة المراجعة. تواصل مع الإدارة.")
+    embed = discord.Embed(title=f"📋 تقديم {cfg['name']} | SF", color=discord.Color.gold(), timestamp=datetime.now(timezone.utc))
+    embed.add_field(name="المتقدم", value=f"{user.mention}\n`{user.id}`", inline=False)
+    embed.add_field(name="رقم الطلب", value=f"`#{application_id}`", inline=True)
+    embed.add_field(name="الحالة", value="🟡 قيد المراجعة", inline=True)
+    for key, label, qtype in APPLICATION_QUESTIONS[application_type]:
+        shown = label if qtype != "pledge" else "التعهد"
+        value = answers.get(key, "—")
+        if qtype in ("image", "optional_image") and value.startswith("http"):
+            value = f"[عرض الصورة]({value})"
+        embed.add_field(name=shown[:256], value=str(value)[:1024], inline=False)
+    embed.set_footer(text=f"SF Applications • {application_type} • {application_id}")
+    view = ApplicationReviewView(application_id)
+    msg = await review_channel.send(embed=embed, view=view)
+    conn.execute("UPDATE applications SET review_message_id=? WHERE id=?", (msg.id, application_id)); conn.commit()
+    await send_application_dm(user, f"✅ تم استلام تقديمك على **{cfg['name']}** بنجاح. رقم الطلب: **#{application_id}**. انتظر قرار المراجعين.")
+
+
+class ApplicationPanelView(discord.ui.View):
+    def __init__(self, application_type):
+        super().__init__(timeout=None)
+        self.application_type = application_type
+        cfg = APPLICATION_TYPES[application_type]
+        button = discord.ui.Button(label=f"تقديم {cfg['name']}", emoji=cfg['emoji'], style=discord.ButtonStyle.primary, custom_id=f"sf:application:apply:{application_type}")
+        button.callback = self.apply_callback
+        self.add_item(button)
+
+    async def apply_callback(self, interaction):
+        await run_application(interaction, self.application_type)
+
+
+class ApplicationReviewView(discord.ui.View):
+    def __init__(self, application_id):
+        super().__init__(timeout=None)
+        self.application_id = application_id
+        for label, decision, style in (("قبول", "accepted", discord.ButtonStyle.success), ("رفض", "rejected", discord.ButtonStyle.danger)):
+            button = discord.ui.Button(label=label, style=style, custom_id=f"sf:application:{decision}:{application_id}")
+            button.callback = self.make_callback(decision)
+            self.add_item(button)
+
+    def make_callback(self, decision):
+        async def callback(interaction):
+            row = conn.execute("SELECT * FROM applications WHERE id=?", (self.application_id,)).fetchone()
+            if not row:
+                return await interaction.response.send_message("الطلب غير موجود.", ephemeral=True)
+            cfg = APPLICATION_TYPES[row['application_type']]
+            if not application_has_role(interaction.user, cfg['review_roles']):
+                return await interaction.response.send_message("ما عندك صلاحية مراجعة هذا النوع من التقديمات.", ephemeral=True)
+            if row['status'] != 'pending':
+                return await interaction.response.send_message("تمت مراجعة هذا الطلب مسبقًا.", ephemeral=True)
+            conn.execute("UPDATE applications SET status=?,reviewer_id=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", (decision, interaction.user.id, self.application_id)); conn.commit()
+            member = interaction.guild.get_member(row['user_id'])
+            role_ids = cfg['accept_roles']
+            role_result = ""
+            if decision == 'accepted' and member and role_ids:
+                roles = [interaction.guild.get_role(rid) for rid in role_ids]
+                roles = [role for role in roles if role]
+                try:
+                    if roles: await member.add_roles(*roles, reason=f"قبول تقديم #{self.application_id} بواسطة {interaction.user}")
+                    role_result = " وتم منح الرتب المحددة." if roles else " لكن لم يتم العثور على الرتب المحددة."
+                except discord.Forbidden:
+                    role_result = " تعذر منح الرتب بسبب صلاحيات البوت."
+            embed = interaction.message.embeds[0] if interaction.message.embeds else discord.Embed(title=f"طلب #{self.application_id}")
+            embed.color = discord.Color.green() if decision == 'accepted' else discord.Color.red()
+            embed.add_field(name="نتيجة المراجعة", value=("✅ مقبول" if decision == 'accepted' else "❌ مرفوض") + f"\nبواسطة {interaction.user.mention}{role_result}", inline=False)
+            for item in self.children: item.disabled = True
+            await interaction.response.edit_message(embed=embed, view=self)
+            user = bot.get_user(row['user_id']) or await bot.fetch_user(row['user_id'])
+            result_text = "تم قبول" if decision == 'accepted' else "تم رفض"
+            await send_application_dm(user, f"{('✅' if decision == 'accepted' else '❌')} {result_text} تقديمك على **{cfg['name']}**. رقم الطلب: **#{self.application_id}**.{role_result}")
+        return callback
+
+
+async def register_application_views(client):
+    for app_type in APPLICATION_TYPES:
+        client.add_view(ApplicationPanelView(app_type))
+    rows = conn.execute("SELECT id FROM applications WHERE status='pending'").fetchall()
+    for row in rows:
+        client.add_view(ApplicationReviewView(row['id']))
+
+
+async def initialize_application_system():
+    if not bot.is_ready():
+        return
+    guild = bot.get_guild(APPLICATION_GUILD_ID)
+    if guild is None:
+        return
+    for app_type, cfg in APPLICATION_TYPES.items():
+        channel = guild.get_channel(cfg['panel_channel'])
+        if channel is None:
+            try: channel = await bot.fetch_channel(cfg['panel_channel'])
+            except discord.HTTPException: continue
+        saved = conn.execute("SELECT message_id FROM application_panel_messages WHERE application_type=?", (app_type,)).fetchone()
+        message = None
+        if saved:
+            try: message = await channel.fetch_message(saved['message_id'])
+            except discord.NotFound: message = None
+            except discord.HTTPException: message = None
+        if message is None:
+            embed = discord.Embed(title=f"{cfg['emoji']} التقديم على {cfg['name']} | SF", description=f"{cfg['description']}\n\nاضغط الزر بالأسفل لبدء التقديم. سيتم إرسال الأسئلة لك في الخاص.", color=discord.Color.gold())
+            embed.set_footer(text="SAHRAS FORUM • SF")
+            message = await channel.send(embed=embed, view=ApplicationPanelView(app_type))
+            conn.execute("INSERT OR REPLACE INTO application_panel_messages(application_type,channel_id,message_id) VALUES (?,?,?)", (app_type, channel.id, message.id))
+            conn.commit()
+
+
+@bot.tree.command(name="بلاك_ليست", description="إضافة عضو إلى البلاك ليست ومنعه من جميع التقديمات")
+@app_commands.describe(العضو="العضو المراد حظره من التقديمات", السبب="سبب الإضافة")
+async def application_blacklist_command(interaction: discord.Interaction, العضو: discord.Member, السبب: str):
+    if not application_has_role(interaction.user, [BLACKLIST_ROLE_ID]):
+        return await interaction.response.send_message("هذا الأمر مخصص لرتبة قبول تقديم الهوية الوطنية فقط.", ephemeral=True)
+    if العضو.bot:
+        return await interaction.response.send_message("لا يمكن إضافة بوت إلى البلاك ليست.", ephemeral=True)
+    conn.execute("INSERT OR REPLACE INTO application_blacklist(user_id,reason,added_by) VALUES (?,?,?)", (العضو.id, السبب[:1000], interaction.user.id)); conn.commit()
+    await interaction.response.send_message(f"⛔ تمت إضافة {العضو.mention} إلى البلاك ليست ومنعه من جميع التقديمات.\nالسبب: {discord.utils.escape_markdown(السبب[:1000])}", ephemeral=True)
+    await send_application_dm(العضو, "⛔ تم إدراجك في البلاك ليست الخاصة بتقديمات SF، ولن تتمكن من التقديم على أي قسم.")
+
+
+@bot.tree.command(name="ازالة_بلاك_ليست", description="إزالة عضو من البلاك ليست")
+@app_commands.describe(العضو="العضو المراد إزالة الحظر عنه")
+async def application_unblacklist_command(interaction: discord.Interaction, العضو: discord.Member):
+    if not application_has_role(interaction.user, [BLACKLIST_ROLE_ID]):
+        return await interaction.response.send_message("هذا الأمر مخصص لرتبة قبول تقديم الهوية الوطنية فقط.", ephemeral=True)
+    cur = conn.execute("DELETE FROM application_blacklist WHERE user_id=?", (العضو.id,)); conn.commit()
+    if cur.rowcount:
+        await interaction.response.send_message(f"تمت إزالة {العضو.mention} من البلاك ليست.", ephemeral=True)
+        await send_application_dm(العضو, "تمت إزالة اسمك من البلاك ليست، ويمكنك التقديم وفق شروط الأقسام.")
+    else:
+        await interaction.response.send_message("العضو غير موجود في البلاك ليست.", ephemeral=True)
+
+
+@bot.tree.command(name="فحص_بلاك_ليست", description="التحقق من حالة عضو في البلاك ليست")
+@app_commands.describe(العضو="العضو المراد فحصه")
+async def application_check_blacklist(interaction: discord.Interaction, العضو: discord.Member):
+    if not application_has_role(interaction.user, [BLACKLIST_ROLE_ID]):
+        return await interaction.response.send_message("هذا الأمر مخصص لرتبة قبول تقديم الهوية الوطنية فقط.", ephemeral=True)
+    row = conn.execute("SELECT reason,added_by,created_at FROM application_blacklist WHERE user_id=?", (العضو.id,)).fetchone()
+    if row:
+        await interaction.response.send_message(f"⛔ {العضو.mention} موجود في البلاك ليست.\nالسبب: {row['reason']}\nأضيف بواسطة: <@{row['added_by']}>\nالتاريخ: {row['created_at']}", ephemeral=True)
+    else:
+        await interaction.response.send_message(f"✅ {العضو.mention} غير موجود في البلاك ليست.", ephemeral=True)
+
 # =====================================
 # تشغيل البوت
 # =====================================
@@ -3294,6 +3670,7 @@ async def on_ready():
     print(f"تم تشغيل بوت الإدارة: {bot.user}")
 
     await setup_achievement_message()
+    await initialize_application_system()
 
 
 bot.run(TOKEN)
