@@ -1499,61 +1499,51 @@ application_panel_message_lock = asyncio.Lock()
 @bot.event
 async def on_raw_message_delete(payload):
 
-    # مراقبة لوحات التقديمات الأربعة: الهوية والهوست والداخلية والبلدية
+    # لا نعيد لوحة التقديم إلا إذا كانت الرسالة المحذوفة هي اللوحة المسجلة فعلاً.
     async with application_panel_message_lock:
         deleted_panel = conn.execute(
             "SELECT application_type, channel_id FROM application_panel_messages WHERE message_id=?",
             (payload.message_id,)
         ).fetchone()
 
-        # احتياطياً: إذا كان سجل الرسالة غير موجود/قديم في قاعدة البيانات، نحدد اللوحة من رومها.
-        app_type = deleted_panel["application_type"] if deleted_panel else None
-        channel_id = int(deleted_panel["channel_id"]) if deleted_panel else int(payload.channel_id)
-        if app_type not in APPLICATION_TYPES:
-            app_type = next(
-                (key for key, value in APPLICATION_TYPES.items()
-                 if int(value["panel_channel"]) == int(payload.channel_id)),
-                None
-            )
-            if app_type:
-                channel_id = int(APPLICATION_TYPES[app_type]["panel_channel"])
+        if deleted_panel:
+            app_type = deleted_panel["application_type"]
+            channel_id = int(deleted_panel["channel_id"])
 
-        if app_type in APPLICATION_TYPES:
-            cfg = APPLICATION_TYPES[app_type]
-            await asyncio.sleep(2)
-            channel = bot.get_channel(channel_id)
-            if channel is None:
-                try:
-                    channel = await bot.fetch_channel(channel_id)
-                except (discord.NotFound, discord.Forbidden, discord.HTTPException) as error:
-                    channel = None
-                    print(f"تعذر جلب روم لوحة {cfg['name']}: {error}")
+            if app_type in APPLICATION_TYPES:
+                cfg = APPLICATION_TYPES[app_type]
+                await asyncio.sleep(2)
+                channel = bot.get_channel(channel_id)
+                if channel is None:
+                    try:
+                        channel = await bot.fetch_channel(channel_id)
+                    except (discord.NotFound, discord.Forbidden, discord.HTTPException) as error:
+                        channel = None
+                        print(f"تعذر جلب روم لوحة {cfg['name']}: {error}")
 
-            if channel is not None:
-                try:
-                    embed = discord.Embed(
-                        title=f"{cfg['emoji']} التقديم على {cfg['name']} | SF",
-                        description=(
-                            f"{cfg['description']}\n\n"
-                            "اضغط الزر بالأسفل لبدء التقديم. سيتم إرسال الأسئلة لك في الخاص."
-                        ),
-                        color=discord.Color.gold()
-                    )
-                    embed.set_footer(text="SAHRAS FORUM • SF")
-                    replacement = await channel.send(
-                        embed=embed,
-                        view=ApplicationPanelView(app_type)
-                    )
-                    conn.execute(
-                        "INSERT OR REPLACE INTO application_panel_messages(application_type,channel_id,message_id) VALUES (?,?,?)",
-                        (app_type, channel.id, replacement.id)
-                    )
-                    conn.commit()
-                    print(f"تمت إعادة لوحة تقديم {cfg['name']} بعد حذفها. الرقم الجديد: {replacement.id}")
-                except (discord.Forbidden, discord.HTTPException) as error:
-                    print(f"تعذر إعادة لوحة تقديم {cfg['name']}: {error}")
-            else:
-                print(f"تعذر العثور على روم لوحة تقديم {cfg['name']} لإعادة إرسالها.")
+                if channel is not None:
+                    try:
+                        embed = discord.Embed(
+                            title=f"{cfg['emoji']} التقديم على {cfg['name']} | SF",
+                            description=(
+                                f"{cfg['description']}\n\n"
+                                "اضغط الزر بالأسفل لبدء التقديم. سيتم إرسال الأسئلة لك في الخاص."
+                            ),
+                            color=discord.Color.gold()
+                        )
+                        embed.set_footer(text="SAHRAS FORUM • SF")
+                        replacement = await channel.send(
+                            embed=embed,
+                            view=ApplicationPanelView(app_type)
+                        )
+                        conn.execute(
+                            "UPDATE application_panel_messages SET channel_id=?, message_id=? WHERE application_type=?",
+                            (channel.id, replacement.id, app_type)
+                        )
+                        conn.commit()
+                        print(f"تمت إعادة لوحة تقديم {cfg['name']}. الرقم الجديد: {replacement.id}")
+                    except (discord.Forbidden, discord.HTTPException) as error:
+                        print(f"تعذر إعادة لوحة تقديم {cfg['name']}: {error}")
 
     # مراقبة رسالة تقديم الإنجازات القديمة
     if payload.channel_id != COMMAND_CHANNEL_ID:
@@ -3663,26 +3653,84 @@ async def register_application_views(client):
 async def initialize_application_system():
     if not bot.is_ready():
         return
+
     guild = bot.get_guild(APPLICATION_GUILD_ID)
     if guild is None:
+        print("تعذر العثور على سيرفر التقديمات.")
         return
+
     for app_type, cfg in APPLICATION_TYPES.items():
         channel = guild.get_channel(cfg['panel_channel'])
         if channel is None:
-            try: channel = await bot.fetch_channel(cfg['panel_channel'])
-            except discord.HTTPException: continue
-        saved = conn.execute("SELECT message_id FROM application_panel_messages WHERE application_type=?", (app_type,)).fetchone()
+            try:
+                channel = await bot.fetch_channel(cfg['panel_channel'])
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException) as error:
+                print(f"تعذر جلب روم {cfg['name']}: {error}")
+                continue
+
+        expected_title = f"{cfg['emoji']} التقديم على {cfg['name']} | SF"
+        saved = conn.execute(
+            "SELECT message_id FROM application_panel_messages WHERE application_type=?",
+            (app_type,)
+        ).fetchone()
+
         message = None
         if saved:
-            try: message = await channel.fetch_message(saved['message_id'])
-            except discord.NotFound: message = None
-            except discord.HTTPException: message = None
+            try:
+                message = await channel.fetch_message(int(saved['message_id']))
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException, ValueError, TypeError):
+                message = None
+
+        # إذا كان سجل قاعدة البيانات مفقوداً أو قديماً، نبحث عن لوحة موجودة قبل إرسال أخرى.
+        existing_panels = []
+        try:
+            async for old_message in channel.history(limit=100):
+                if old_message.author.id != bot.user.id or not old_message.embeds:
+                    continue
+                if old_message.embeds[0].title == expected_title:
+                    existing_panels.append(old_message)
+        except (discord.Forbidden, discord.HTTPException) as error:
+            print(f"تعذر فحص رسائل روم {cfg['name']}: {error}")
+
+        if message is None and existing_panels:
+            message = existing_panels[0]
+
+        # إزالة النسخ الزائدة التي تراكمت من التشغيلات السابقة.
+        keep_id = message.id if message else None
+        for old_message in existing_panels:
+            if old_message.id != keep_id:
+                try:
+                    await old_message.delete()
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    pass
+
         if message is None:
-            embed = discord.Embed(title=f"{cfg['emoji']} التقديم على {cfg['name']} | SF", description=f"{cfg['description']}\n\nاضغط الزر بالأسفل لبدء التقديم. سيتم إرسال الأسئلة لك في الخاص.", color=discord.Color.gold())
+            embed = discord.Embed(
+                title=expected_title,
+                description=f"{cfg['description']}\n\nاضغط الزر بالأسفل لبدء التقديم. سيتم إرسال الأسئلة لك في الخاص.",
+                color=discord.Color.gold()
+            )
             embed.set_footer(text="SAHRAS FORUM • SF")
             message = await channel.send(embed=embed, view=ApplicationPanelView(app_type))
-            conn.execute("INSERT OR REPLACE INTO application_panel_messages(application_type,channel_id,message_id) VALUES (?,?,?)", (app_type, channel.id, message.id))
-            conn.commit()
+        else:
+            # تحديث اللوحة الموجودة وإعادة ربط أزرارها دون إنشاء نسخة جديدة.
+            try:
+                await message.edit(view=ApplicationPanelView(app_type))
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                embed = discord.Embed(
+                    title=expected_title,
+                    description=f"{cfg['description']}\n\nاضغط الزر بالأسفل لبدء التقديم. سيتم إرسال الأسئلة لك في الخاص.",
+                    color=discord.Color.gold()
+                )
+                embed.set_footer(text="SAHRAS FORUM • SF")
+                message = await channel.send(embed=embed, view=ApplicationPanelView(app_type))
+
+        conn.execute(
+            "INSERT OR REPLACE INTO application_panel_messages(application_type,channel_id,message_id) VALUES (?,?,?)",
+            (app_type, channel.id, message.id)
+        )
+        conn.commit()
+        print(f"لوحة {cfg['name']} جاهزة. الرقم: {message.id}")
 
 
 @bot.tree.command(name="بلاك_ليست", description="إضافة عضو إلى البلاك ليست ومنعه من جميع التقديمات")
