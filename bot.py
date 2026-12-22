@@ -1002,6 +1002,7 @@ achievement_message_lock = asyncio.Lock()
 # =====================================
 
 intents = discord.Intents.default()
+intents.guild_messages = True
 intents.members = True
 intents.message_content = True
 intents.voice_states = True
@@ -1505,43 +1506,54 @@ async def on_raw_message_delete(payload):
             (payload.message_id,)
         ).fetchone()
 
-        if deleted_panel:
-            app_type = deleted_panel["application_type"]
-            cfg = APPLICATION_TYPES.get(app_type)
-            if cfg:
-                await asyncio.sleep(1)
-                channel = bot.get_channel(int(deleted_panel["channel_id"]))
-                if channel is None:
-                    try:
-                        channel = await bot.fetch_channel(int(deleted_panel["channel_id"]))
-                    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
-                        channel = None
+        # احتياطياً: إذا كان سجل الرسالة غير موجود/قديم في قاعدة البيانات، نحدد اللوحة من رومها.
+        app_type = deleted_panel["application_type"] if deleted_panel else None
+        channel_id = int(deleted_panel["channel_id"]) if deleted_panel else int(payload.channel_id)
+        if app_type not in APPLICATION_TYPES:
+            app_type = next(
+                (key for key, value in APPLICATION_TYPES.items()
+                 if int(value["panel_channel"]) == int(payload.channel_id)),
+                None
+            )
+            if app_type:
+                channel_id = int(APPLICATION_TYPES[app_type]["panel_channel"])
 
-                if channel is not None:
-                    try:
-                        embed = discord.Embed(
-                            title=f"{cfg['emoji']} التقديم على {cfg['name']} | SF",
-                            description=(
-                                f"{cfg['description']}\n\n"
-                                "اضغط الزر بالأسفل لبدء التقديم. سيتم إرسال الأسئلة لك في الخاص."
-                            ),
-                            color=discord.Color.gold()
-                        )
-                        embed.set_footer(text="SAHRAS FORUM • SF")
-                        replacement = await channel.send(
-                            embed=embed,
-                            view=ApplicationPanelView(app_type)
-                        )
-                        conn.execute(
-                            "INSERT OR REPLACE INTO application_panel_messages(application_type,channel_id,message_id) VALUES (?,?,?)",
-                            (app_type, channel.id, replacement.id)
-                        )
-                        conn.commit()
-                        print(f"تمت إعادة لوحة تقديم {cfg['name']} بعد حذفها. الرقم الجديد: {replacement.id}")
-                    except discord.HTTPException as error:
-                        print(f"تعذر إعادة لوحة تقديم {cfg['name']}: {error}")
-                else:
-                    print(f"تعذر العثور على روم لوحة تقديم {cfg['name']} لإعادة إرسالها.")
+        if app_type in APPLICATION_TYPES:
+            cfg = APPLICATION_TYPES[app_type]
+            await asyncio.sleep(2)
+            channel = bot.get_channel(channel_id)
+            if channel is None:
+                try:
+                    channel = await bot.fetch_channel(channel_id)
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException) as error:
+                    channel = None
+                    print(f"تعذر جلب روم لوحة {cfg['name']}: {error}")
+
+            if channel is not None:
+                try:
+                    embed = discord.Embed(
+                        title=f"{cfg['emoji']} التقديم على {cfg['name']} | SF",
+                        description=(
+                            f"{cfg['description']}\n\n"
+                            "اضغط الزر بالأسفل لبدء التقديم. سيتم إرسال الأسئلة لك في الخاص."
+                        ),
+                        color=discord.Color.gold()
+                    )
+                    embed.set_footer(text="SAHRAS FORUM • SF")
+                    replacement = await channel.send(
+                        embed=embed,
+                        view=ApplicationPanelView(app_type)
+                    )
+                    conn.execute(
+                        "INSERT OR REPLACE INTO application_panel_messages(application_type,channel_id,message_id) VALUES (?,?,?)",
+                        (app_type, channel.id, replacement.id)
+                    )
+                    conn.commit()
+                    print(f"تمت إعادة لوحة تقديم {cfg['name']} بعد حذفها. الرقم الجديد: {replacement.id}")
+                except (discord.Forbidden, discord.HTTPException) as error:
+                    print(f"تعذر إعادة لوحة تقديم {cfg['name']}: {error}")
+            else:
+                print(f"تعذر العثور على روم لوحة تقديم {cfg['name']} لإعادة إرسالها.")
 
     # مراقبة رسالة تقديم الإنجازات القديمة
     if payload.channel_id != COMMAND_CHANNEL_ID:
