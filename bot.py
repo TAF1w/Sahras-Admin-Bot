@@ -3621,7 +3621,10 @@ class ApplicationReviewView(discord.ui.View):
                 return await interaction.response.send_message("تمت مراجعة هذا الطلب مسبقًا.", ephemeral=False)
             conn.execute("UPDATE applications SET status=?,reviewer_id=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", (decision, interaction.user.id, self.application_id)); conn.commit()
             member = interaction.guild.get_member(row['user_id'])
-            role_ids = cfg['accept_roles']
+            role_ids = list(cfg['accept_roles'])
+            if decision == 'accepted' and row['application_type'] == 'national_id':
+                role_ids.extend([1475449524708311222, 1575597527170813953])
+            role_ids = list(dict.fromkeys(role_ids))
             role_result = ""
             if decision == 'accepted' and member and role_ids:
                 roles = [interaction.guild.get_role(rid) for rid in role_ids]
