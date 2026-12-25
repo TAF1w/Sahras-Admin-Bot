@@ -29,8 +29,8 @@ ROLE_MANAGER_ID = 1475642432413761791
 REVIEWER_ROLE_IDS = [1475237583582793780]
 
 # الرومات الصوتية المؤقتة
-TEMP_CREATE_CHANNEL_ID = 1584535887814070333
-TEMP_CATEGORY_ID = 1576126742483964055
+TEMP_CREATE_CHANNEL_ID = 1576126742483964055
+TEMP_CATEGORY_ID = 1584535887814070333
 TEMP_DELETE_DELAY = 10
 
 DB = "achievements.sqlite3"
@@ -379,7 +379,7 @@ class TempRoomNameModal(discord.ui.Modal):
         if not is_temp_room_owner(interaction):
             return await interaction.response.send_message(
                 "هذه اللوحة مخصصة لمالك الروم فقط.",
-                ephemeral=False
+                ephemeral=True
             )
 
         try:
@@ -389,19 +389,19 @@ class TempRoomNameModal(discord.ui.Modal):
 
             await interaction.response.send_message(
                 "تم تغيير اسم الروم بنجاح.",
-                ephemeral=False
+                ephemeral=True
             )
 
         except discord.Forbidden:
             await interaction.response.send_message(
                 "البوت لا يملك صلاحية تعديل الروم.",
-                ephemeral=False
+                ephemeral=True
             )
 
         except discord.HTTPException:
             await interaction.response.send_message(
                 "تعذر تغيير اسم الروم.",
-                ephemeral=False
+                ephemeral=True
             )
 
 
@@ -425,7 +425,7 @@ class TempRoomLimitModal(discord.ui.Modal):
         if not is_temp_room_owner(interaction):
             return await interaction.response.send_message(
                 "هذه اللوحة مخصصة لمالك الروم فقط.",
-                ephemeral=False
+                ephemeral=True
             )
 
         try:
@@ -437,7 +437,7 @@ class TempRoomLimitModal(discord.ui.Modal):
         except ValueError:
             return await interaction.response.send_message(
                 "اكتب رقمًا صحيحًا من 0 إلى 99.",
-                ephemeral=False
+                ephemeral=True
             )
 
         try:
@@ -445,19 +445,19 @@ class TempRoomLimitModal(discord.ui.Modal):
 
             await interaction.response.send_message(
                 f"تم تحديد عدد الأعضاء إلى **{limit if limit else 'مفتوح'}**.",
-                ephemeral=False
+                ephemeral=True
             )
 
         except discord.Forbidden:
             await interaction.response.send_message(
                 "البوت لا يملك صلاحية تعديل الروم.",
-                ephemeral=False
+                ephemeral=True
             )
 
         except discord.HTTPException:
             await interaction.response.send_message(
                 "تعذر تعديل عدد الأعضاء.",
-                ephemeral=False
+                ephemeral=True
             )
 
 
@@ -493,7 +493,7 @@ class TempRoomUserSelect(discord.ui.UserSelect):
         if not room or room["owner_id"] != interaction.user.id:
             return await interaction.response.send_message(
                 "هذه اللوحة مخصصة لمالك الروم فقط.",
-                ephemeral=False
+                ephemeral=True
             )
 
         channel = interaction.guild.get_channel(self.channel_id)
@@ -501,7 +501,7 @@ class TempRoomUserSelect(discord.ui.UserSelect):
         if not channel:
             return await interaction.response.send_message(
                 "الروم غير موجود.",
-                ephemeral=False
+                ephemeral=True
             )
 
         member = self.values[0]
@@ -512,19 +512,19 @@ class TempRoomUserSelect(discord.ui.UserSelect):
         if not member:
             return await interaction.response.send_message(
                 "تعذر العثور على العضو.",
-                ephemeral=False
+                ephemeral=True
             )
 
         if member.bot:
             return await interaction.response.send_message(
                 "لا يمكن تنفيذ هذا الإجراء على البوتات.",
-                ephemeral=False
+                ephemeral=True
             )
 
         if member.id == interaction.user.id:
             return await interaction.response.send_message(
                 "لا يمكنك تنفيذ هذا الإجراء على نفسك.",
-                ephemeral=False
+                ephemeral=True
             )
 
         overwrite = channel.overwrites_for(member)
@@ -561,7 +561,7 @@ class TempRoomUserSelect(discord.ui.UserSelect):
                 if not member.voice or member.voice.channel != channel:
                     return await interaction.response.send_message(
                         "العضو ليس داخل الروم.",
-                        ephemeral=False
+                        ephemeral=True
                     )
 
                 overwrite.speak = False
@@ -577,7 +577,7 @@ class TempRoomUserSelect(discord.ui.UserSelect):
                 if not member.voice or member.voice.channel != channel:
                     return await interaction.response.send_message(
                         "العضو ليس داخل الروم.",
-                        ephemeral=False
+                        ephemeral=True
                     )
 
                 await member.move_to(
@@ -591,7 +591,7 @@ class TempRoomUserSelect(discord.ui.UserSelect):
                 if not member.voice or member.voice.channel != channel:
                     return await interaction.response.send_message(
                         "يجب أن يكون العضو داخل الروم حتى تنقل له الملكية.",
-                        ephemeral=False
+                        ephemeral=True
                     )
 
                 update_temp_room_owner(channel.id, member.id)
@@ -603,24 +603,24 @@ class TempRoomUserSelect(discord.ui.UserSelect):
             else:
                 return await interaction.response.send_message(
                     "إجراء غير معروف.",
-                    ephemeral=False
+                    ephemeral=True
                 )
 
             await interaction.response.send_message(
                 message,
-                ephemeral=False
+                ephemeral=True
             )
 
         except discord.Forbidden:
             await interaction.response.send_message(
                 "البوت لا يملك الصلاحيات اللازمة لتنفيذ هذا الإجراء.",
-                ephemeral=False
+                ephemeral=True
             )
 
         except discord.HTTPException:
             await interaction.response.send_message(
                 "حدث خطأ أثناء تنفيذ الإجراء.",
-                ephemeral=False
+                ephemeral=True
             )
 
 
@@ -636,14 +636,14 @@ class TempRoomControlView(discord.ui.View):
         if not room:
             await interaction.response.send_message(
                 "هذا الروم غير مسجل كروم مؤقت.",
-                ephemeral=False
+                ephemeral=True
             )
             return False
 
         if room["owner_id"] != interaction.user.id:
             await interaction.response.send_message(
                 "التحكم في الروم متاح لمالكه فقط.",
-                ephemeral=False
+                ephemeral=True
             )
             return False
 
@@ -675,19 +675,19 @@ class TempRoomControlView(discord.ui.View):
 
             await interaction.response.send_message(
                 "تم قفل الروم ومنع الأعضاء من الدخول.",
-                ephemeral=False
+                ephemeral=True
             )
 
         except discord.Forbidden:
             await interaction.response.send_message(
                 "البوت لا يملك صلاحية تعديل صلاحيات الروم.",
-                ephemeral=False
+                ephemeral=True
             )
 
         except discord.HTTPException:
             await interaction.response.send_message(
                 "تعذر قفل الروم.",
-                ephemeral=False
+                ephemeral=True
             )
 
     @discord.ui.button(
@@ -716,19 +716,19 @@ class TempRoomControlView(discord.ui.View):
 
             await interaction.response.send_message(
                 "تم فتح الروم والسماح للأعضاء بالدخول.",
-                ephemeral=False
+                ephemeral=True
             )
 
         except discord.Forbidden:
             await interaction.response.send_message(
                 "البوت لا يملك صلاحية تعديل صلاحيات الروم.",
-                ephemeral=False
+                ephemeral=True
             )
 
         except discord.HTTPException:
             await interaction.response.send_message(
                 "تعذر فتح الروم.",
-                ephemeral=False
+                ephemeral=True
             )
 
     @discord.ui.button(
@@ -772,7 +772,7 @@ class TempRoomControlView(discord.ui.View):
                 interaction.channel_id,
                 "add"
             ),
-            ephemeral=False
+            ephemeral=True
         )
 
     @discord.ui.button(
@@ -790,7 +790,7 @@ class TempRoomControlView(discord.ui.View):
                 interaction.channel_id,
                 "remove"
             ),
-            ephemeral=False
+            ephemeral=True
         )
 
     @discord.ui.button(
@@ -808,7 +808,7 @@ class TempRoomControlView(discord.ui.View):
                 interaction.channel_id,
                 "mute"
             ),
-            ephemeral=False
+            ephemeral=True
         )
 
     @discord.ui.button(
@@ -826,7 +826,7 @@ class TempRoomControlView(discord.ui.View):
                 interaction.channel_id,
                 "kick"
             ),
-            ephemeral=False
+            ephemeral=True
         )
 
     @discord.ui.button(
@@ -844,7 +844,7 @@ class TempRoomControlView(discord.ui.View):
                 interaction.channel_id,
                 "transfer"
             ),
-            ephemeral=False
+            ephemeral=True
         )
 
     @discord.ui.button(
@@ -879,19 +879,19 @@ class TempRoomControlView(discord.ui.View):
 
             await interaction.response.send_message(
                 "تمت إعادة ضبط اسم الروم والعدد وفتح الدخول.",
-                ephemeral=False
+                ephemeral=True
             )
 
         except discord.Forbidden:
             await interaction.response.send_message(
                 "البوت لا يملك الصلاحيات اللازمة لإعادة ضبط الروم.",
-                ephemeral=False
+                ephemeral=True
             )
 
         except discord.HTTPException:
             await interaction.response.send_message(
                 "تعذر إعادة ضبط الروم.",
-                ephemeral=False
+                ephemeral=True
             )
 
 
@@ -1150,19 +1150,19 @@ class RequestModal(discord.ui.Modal):
         if len(admin_name) < 2:
             return await interaction.response.send_message(
                 "يرجى كتابة اسم الإداري بشكل صحيح.",
-                ephemeral=False
+                ephemeral=True
             )
 
         if len(reason) < 3:
             return await interaction.response.send_message(
                 "يرجى كتابة سبب الطلب بشكل صحيح.",
-                ephemeral=False
+                ephemeral=True
             )
 
         if self.request_type == "leave" and not leave_duration:
             return await interaction.response.send_message(
                 "يرجى كتابة مدة الإجازة.",
-                ephemeral=False
+                ephemeral=True
             )
 
         cursor = conn.execute("""
@@ -1249,7 +1249,7 @@ class RequestModal(discord.ui.Modal):
         if not channel:
             return await interaction.response.send_message(
                 "تعذر الوصول إلى روم مراجعة الطلبات. تم حفظ طلبك، يرجى إبلاغ الإدارة.",
-                ephemeral=False
+                ephemeral=True
             )
 
         try:
@@ -1266,7 +1266,7 @@ class RequestModal(discord.ui.Modal):
         except discord.HTTPException:
             return await interaction.response.send_message(
                 "تعذر إرسال الطلب للمراجعة. تم حفظ بيانات الطلب، يرجى إبلاغ الإدارة.",
-                ephemeral=False
+                ephemeral=True
             )
 
         await interaction.response.send_message(
@@ -1276,7 +1276,7 @@ class RequestModal(discord.ui.Modal):
                 else
                 "✅ تم إرسال طلب الاستقالة بنجاح.\nسيتم إشعارك عند صدور قرار المراجعة."
             ),
-            ephemeral=False
+            ephemeral=True
         )
 
 
@@ -1301,13 +1301,13 @@ class AchievementSubmitView(discord.ui.View):
         if not is_admin(interaction.user):
             return await interaction.response.send_message(
                 "هذا الزر مخصص للإدارة فقط.",
-                ephemeral=False
+                ephemeral=True
             )
 
         if interaction.channel_id != COMMAND_CHANNEL_ID:
             return await interaction.response.send_message(
                 "استخدم الزر في روم تقديم الطلبات المخصص.",
-                ephemeral=False
+                ephemeral=True
             )
 
         await interaction.response.send_modal(
@@ -1326,13 +1326,13 @@ class AchievementSubmitView(discord.ui.View):
         if not is_admin(interaction.user):
             return await interaction.response.send_message(
                 "هذا الزر مخصص للإدارة فقط.",
-                ephemeral=False
+                ephemeral=True
             )
 
         if interaction.channel_id != COMMAND_CHANNEL_ID:
             return await interaction.response.send_message(
                 "استخدم الزر في روم تقديم الطلبات المخصص.",
-                ephemeral=False
+                ephemeral=True
             )
 
         await interaction.response.send_modal(RequestModal("leave"))
@@ -1349,13 +1349,13 @@ class AchievementSubmitView(discord.ui.View):
         if not is_admin(interaction.user):
             return await interaction.response.send_message(
                 "هذا الزر مخصص للإدارة فقط.",
-                ephemeral=False
+                ephemeral=True
             )
 
         if interaction.channel_id != COMMAND_CHANNEL_ID:
             return await interaction.response.send_message(
                 "استخدم الزر في روم تقديم الطلبات المخصص.",
-                ephemeral=False
+                ephemeral=True
             )
 
         await interaction.response.send_modal(
@@ -1370,44 +1370,120 @@ class AchievementSubmitView(discord.ui.View):
 class AchievementDescriptionModal(discord.ui.Modal):
 
     def __init__(self):
-        super().__init__(title="تقديم إنجاز جديد")
-
-        self.description = discord.ui.TextInput(
-            label="شرح الإنجاز",
-            placeholder="اكتب شرح الإنجاز الذي قمت به...",
-            style=discord.TextStyle.paragraph,
-            min_length=3,
-            max_length=1000,
+        super().__init__(title="تقديم إنجازات متعددة")
+        self.count = discord.ui.TextInput(
+            label="عدد الإنجازات (من 1 إلى 10)",
+            placeholder="اكتب رقمًا من 1 إلى 10",
+            min_length=1,
+            max_length=2,
             required=True
         )
-
-        self.add_item(self.description)
+        self.add_item(self.count)
 
     async def on_submit(self, interaction):
-
         if not is_admin(interaction.user):
             return await interaction.response.send_message(
-                "هذا النموذج مخصص للإدارة فقط.",
-                ephemeral=False
+                "هذا النموذج مخصص للإدارة فقط.", ephemeral=True
             )
-
         if interaction.channel_id != COMMAND_CHANNEL_ID:
             return await interaction.response.send_message(
-                "استخدم زر التقديم في روم الإنجازات.",
-                ephemeral=False
+                "استخدم زر التقديم في روم الإنجازات.", ephemeral=True
             )
-
-        pending_uploads[interaction.user.id] = {
-            "description": self.description.value,
-            "created_at": current_time()
-        }
-
+        try:
+            count = int(self.count.value.strip())
+        except ValueError:
+            return await interaction.response.send_message(
+                "اكتب عددًا صحيحًا من 1 إلى 10.", ephemeral=True
+            )
+        if not 1 <= count <= 10:
+            return await interaction.response.send_message(
+                "عدد الإنجازات يجب أن يكون من 1 إلى 10.", ephemeral=True
+            )
         await interaction.response.send_message(
-            "تم استلام وصف الإنجاز.\n"
-            "أرسل صورة الإنجاز الآن برسالة منفصلة في هذا الروم.\n"
-            "لديك 10 دقائق لإرسال الصورة.",
-            ephemeral=False
+            f"📩 أرسلت لك خطوات تقديم {count} إنجازات بالخاص. أكملها خلال 10 دقائق لكل خطوة.",
+            ephemeral=True,
+            delete_after=15
         )
+        asyncio.create_task(collect_achievement_batch(interaction.user, count))
+
+
+async def collect_achievement_batch(user, count):
+    """Collect 1-10 descriptions and images in DM, then submit the batch for review."""
+    review_channel = await get_channel(REVIEW_CHANNEL_ID)
+    if review_channel is None:
+        await send_dm(user, "تعذر الوصول إلى روم مراجعة الإنجازات. أبلغ الإدارة.")
+        return
+
+    collected = []
+    seen_hashes = set()
+
+    def check(message):
+        return message.author.id == user.id and isinstance(message.channel, discord.DMChannel)
+
+    try:
+        await user.send(
+            f"🏆 نظام إنجازات SF\nسترسل {count} إنجازات. لكل إنجاز أرسل الوصف أولاً، ثم صورة مرفقة.\n"
+            "لديك 10 دقائق لكل إجابة. اكتب إلغاء لإيقاف العملية."
+        )
+        for index in range(1, count + 1):
+            await user.send(f"**الإنجاز {index}/{count} — الوصف**\nاكتب وصف الإنجاز برسالة واحدة.")
+            description_message = await bot.wait_for("message", timeout=600, check=check)
+            description = description_message.content.strip()
+            if description.casefold() in {"إلغاء", "الغاء", "cancel"}:
+                await user.send("تم إلغاء تقديم الإنجازات.")
+                return
+            if not 3 <= len(description) <= 1000:
+                raise ValueError(f"وصف الإنجاز رقم {index} يجب أن يكون بين 3 و1000 حرف.")
+
+            await user.send(f"**الإنجاز {index}/{count} — الصورة**\nأرسل صورة مرفقة لهذا الإنجاز.")
+            image_message = await bot.wait_for("message", timeout=600, check=check)
+            if image_message.content.strip().casefold() in {"إلغاء", "الغاء", "cancel"}:
+                await user.send("تم إلغاء تقديم الإنجازات.")
+                return
+            if not image_message.attachments:
+                raise ValueError(f"لم تُرفق صورة للإنجاز رقم {index}. أعد التقديم وحاول مرة أخرى.")
+            attachment = image_message.attachments[0]
+            if not (attachment.content_type or "").startswith("image/"):
+                raise ValueError(f"مرفق الإنجاز رقم {index} ليس صورة.")
+            image_data = await attachment.read()
+            image = Image.open(io.BytesIO(image_data))
+            image.verify()
+            image = Image.open(io.BytesIO(image_data))
+            image_hash = str(imagehash.phash(image))
+            duplicate = conn.execute("SELECT id FROM achievements WHERE image_hash=?", (image_hash,)).fetchone()
+            if duplicate or image_hash in seen_hashes:
+                raise ValueError(f"صورة الإنجاز رقم {index} سبق استخدامها. لم يتم إرسال الدفعة؛ أعد التقديم بصور مختلفة.")
+            seen_hashes.add(image_hash)
+            collected.append({"description": description, "image_url": attachment.url, "image_hash": image_hash})
+
+        # Save all entries only after the complete batch has been collected and validated.
+        saved = []
+        for item in collected:
+            cur = conn.execute(
+                "INSERT INTO achievements (user_id,description,image_url,image_hash,status) VALUES (?,?,?,?, 'pending')",
+                (user.id, item["description"], item["image_url"], item["image_hash"])
+            )
+            saved.append((cur.lastrowid, item))
+        conn.commit()
+
+        await review_channel.send(
+            content="📥 دفعة إنجازات جديدة للمراجعة: " + " ".join(f"<@&{rid}>" for rid in REVIEWER_ROLE_IDS),
+            allowed_mentions=discord.AllowedMentions(roles=True)
+        )
+        for achievement_id, item in saved:
+            embed = discord.Embed(title="طلب إنجاز جديد", color=discord.Color.gold())
+            embed.add_field(name="الإداري", value=f"<@{user.id}>", inline=False)
+            embed.add_field(name="وصف الإنجاز", value=item["description"], inline=False)
+            embed.add_field(name="رقم الطلب", value=str(achievement_id), inline=True)
+            embed.add_field(name="الحالة", value="قيد المراجعة", inline=True)
+            embed.set_image(url=item["image_url"])
+            await review_channel.send(embed=embed, view=ReviewView(achievement_id))
+        await user.send(f"✅ تم إرسال جميع إنجازاتك ({len(saved)}) للمراجعة بنجاح.")
+
+    except asyncio.TimeoutError:
+        await send_dm(user, "❌ انتهت مهلة تقديم الإنجازات (10 دقائق). لم تُرسل الدفعة؛ ابدأ من جديد.")
+    except (ValueError, discord.HTTPException, OSError) as error:
+        await send_dm(user, f"❌ لم تكتمل عملية التقديم: {error}")
 
 
 # =====================================
@@ -1762,7 +1838,7 @@ class PointsModal(discord.ui.Modal):
         if not is_reviewer(interaction.user):
             return await interaction.response.send_message(
                 "ما عندك صلاحية مراجعة الإنجازات.",
-                ephemeral=False
+                ephemeral=True
             )
 
         try:
@@ -1774,7 +1850,7 @@ class PointsModal(discord.ui.Modal):
         except ValueError:
             return await interaction.response.send_message(
                 "اكتب عدد نقاط صحيح من 1 إلى 100000.",
-                ephemeral=False
+                ephemeral=True
             )
 
         result = conn.execute("""
@@ -1786,7 +1862,7 @@ class PointsModal(discord.ui.Modal):
         if not result or result["status"] != "pending":
             return await interaction.response.send_message(
                 "تمت مراجعة هذا الطلب مسبقًا.",
-                ephemeral=False
+                ephemeral=True
             )
 
         conn.execute("""
@@ -1858,7 +1934,7 @@ class ReviewView(discord.ui.View):
         if not is_reviewer(interaction.user):
             return await interaction.response.send_message(
                 "ما عندك صلاحية مراجعة الإنجازات.",
-                ephemeral=False
+                ephemeral=True
             )
 
         result = conn.execute("""
@@ -1869,7 +1945,7 @@ class ReviewView(discord.ui.View):
         if not result or result["status"] != "pending":
             return await interaction.response.send_message(
                 "تمت مراجعة هذا الطلب مسبقًا.",
-                ephemeral=False
+                ephemeral=True
             )
 
         await interaction.response.send_modal(
@@ -1886,7 +1962,7 @@ class ReviewView(discord.ui.View):
         if not is_reviewer(interaction.user):
             return await interaction.response.send_message(
                 "ما عندك صلاحية مراجعة الإنجازات.",
-                ephemeral=False
+                ephemeral=True
             )
 
         result = conn.execute("""
@@ -1898,7 +1974,7 @@ class ReviewView(discord.ui.View):
         if not result or result["status"] != "pending":
             return await interaction.response.send_message(
                 "تمت مراجعة هذا الطلب مسبقًا.",
-                ephemeral=False
+                ephemeral=True
             )
 
         conn.execute("""
@@ -1961,7 +2037,7 @@ class RequestReviewView(discord.ui.View):
         if not is_reviewer(interaction.user):
             return await interaction.response.send_message(
                 "هذا الإجراء للمراجعين فقط.",
-                ephemeral=False
+                ephemeral=True
             )
 
         row = conn.execute("""
@@ -1972,7 +2048,7 @@ class RequestReviewView(discord.ui.View):
         if not row or row["status"] != "pending":
             return await interaction.response.send_message(
                 "تمت مراجعة هذا الطلب مسبقًا.",
-                ephemeral=False
+                ephemeral=True
             )
 
         status = "accepted" if accepted else "rejected"
@@ -2068,7 +2144,7 @@ async def my_achievements(interaction):
     if not is_admin(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر مخصص للإدارة فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     embed = discord.Embed(title="إنجازاتي", color=discord.Color.blue())
@@ -2083,7 +2159,7 @@ async def my_achievements(interaction):
         value=str(get_points(interaction.user.id))
     )
 
-    await interaction.response.send_message(embed=embed, ephemeral=False)
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 @bot.tree.command(name="توب", description="عرض أفضل الإداريين بالإنجازات")
@@ -2092,7 +2168,7 @@ async def leaderboard(interaction):
     if not is_admin(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر مخصص للإدارة فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     rows = conn.execute("""
@@ -2133,7 +2209,7 @@ async def add_achievement(interaction, العضو: discord.Member, النقاط:
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للمراجعين فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     conn.execute("""
@@ -2162,7 +2238,7 @@ async def delete_admin_achievements(interaction, العضو: discord.Member, ا�
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للمراجعين فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     rows = conn.execute("""
@@ -2176,7 +2252,7 @@ async def delete_admin_achievements(interaction, العضو: discord.Member, ا�
     if len(rows) < العدد:
         return await interaction.response.send_message(
             f"هذا الإداري لديه {len(rows)} إنجازات مقبولة فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     deleted_points = sum(row["points"] for row in rows)
@@ -2202,7 +2278,7 @@ async def reset_member(interaction, العضو: discord.Member):
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للمراجعين فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     conn.execute(
@@ -2223,7 +2299,7 @@ async def reset_all(interaction):
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للمراجعين فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     conn.execute("DELETE FROM achievements")
@@ -2244,10 +2320,10 @@ async def attendance_statistics(interaction):
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للمراجعين فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
-    await interaction.response.defer(ephemeral=False)
+    await interaction.response.defer(ephemeral=True)
 
     members = [
         member for member in interaction.guild.members
@@ -2350,7 +2426,7 @@ async def attendance_statistics(interaction):
         text="عدم وجود سجل حضور لا يعني بالضرورة أن الإداري غائب."
     )
 
-    await interaction.followup.send(embed=embed, ephemeral=False)
+    await interaction.followup.send(embed=embed, ephemeral=True)
 
 
 # =====================================
@@ -2368,13 +2444,13 @@ async def promote(interaction, الإداري: discord.Member, الرتبة_ال
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للمراجعين فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     if الرتبة_الجديدة.is_default() or الرتبة_الجديدة.managed:
         return await interaction.response.send_message(
             "لا يمكن استخدام هذه الرتبة.",
-            ephemeral=False
+            ephemeral=True
         )
 
     bot_member = interaction.guild.get_member(bot.user.id)
@@ -2382,34 +2458,34 @@ async def promote(interaction, الإداري: discord.Member, الرتبة_ال
     if not bot_member or not bot_member.guild_permissions.manage_roles:
         return await interaction.response.send_message(
             "البوت لا يملك صلاحية إدارة الرتب.",
-            ephemeral=False
+            ephemeral=True
         )
 
     if الرتبة_الجديدة >= bot_member.top_role:
         return await interaction.response.send_message(
             "رتبة البوت يجب أن تكون أعلى من الرتبة المطلوبة.",
-            ephemeral=False
+            ephemeral=True
         )
 
     if الإداري.top_role >= bot_member.top_role:
         return await interaction.response.send_message(
             "لا يستطيع البوت تعديل رتب هذا الإداري.",
-            ephemeral=False
+            ephemeral=True
         )
 
     if الرتبة_الجديدة in الإداري.roles:
         return await interaction.response.send_message(
             "الإداري يمتلك هذه الرتبة بالفعل.",
-            ephemeral=False
+            ephemeral=True
         )
 
     if len(السبب) < 3 or len(السبب) > 1000:
         return await interaction.response.send_message(
             "سبب الترقية يجب أن يكون بين 3 و1000 حرف.",
-            ephemeral=False
+            ephemeral=True
         )
 
-    await interaction.response.defer(ephemeral=False)
+    await interaction.response.defer(ephemeral=True)
 
     previous_promotion = conn.execute("""
         SELECT new_role
@@ -2434,13 +2510,13 @@ async def promote(interaction, الإداري: discord.Member, الرتبة_ال
     except discord.Forbidden:
         return await interaction.followup.send(
             "تعذر منح الرتبة. تحقق من ترتيب الرتب.",
-            ephemeral=False
+            ephemeral=True
         )
 
     except discord.HTTPException:
         return await interaction.followup.send(
             "حدث خطأ أثناء تنفيذ الترقية.",
-            ephemeral=False
+            ephemeral=True
         )
 
     now = current_time()
@@ -2487,8 +2563,7 @@ async def promote(interaction, الإداري: discord.Member, الرتبة_ال
                 f"نأمل منه مواصلة التميز وتحمل مسؤوليات الرتبة الجديدة، "
                 f"ونتمنى له دوام التوفيق والنجاح في مسيرته الإدارية.\n\n"
                 f"ألف مبروك الترقية! 🎖️"
-            ),
-            embed=embed
+            )
         )
 
     await send_dm(
@@ -2502,7 +2577,7 @@ async def promote(interaction, الإداري: discord.Member, الرتبة_ال
 
     await interaction.followup.send(
         f"تمت ترقية {الإداري.mention} إلى {الرتبة_الجديدة.mention} بنجاح.",
-        ephemeral=False
+        ephemeral=True
     )
 
 
@@ -2580,12 +2655,12 @@ async def my_admin_profile(interaction):
     if not is_admin(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للإدارة فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     embed = await build_admin_profile(interaction.guild, interaction.user)
 
-    await interaction.response.send_message(embed=embed, ephemeral=False)
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 @bot.tree.command(name="ملف_اداري", description="عرض الملف الإداري لعضو")
@@ -2594,12 +2669,12 @@ async def admin_profile(interaction, العضو: discord.Member):
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للمراجعين فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     embed = await build_admin_profile(interaction.guild, العضو)
 
-    await interaction.response.send_message(embed=embed, ephemeral=False)
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 # =====================================
@@ -2612,7 +2687,7 @@ async def attendance_start(interaction):
     if not is_admin(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للإدارة فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     active = conn.execute("""
@@ -2623,7 +2698,7 @@ async def attendance_start(interaction):
     if active:
         return await interaction.response.send_message(
             "أنت مسجل حضور بالفعل.",
-            ephemeral=False
+            ephemeral=True
         )
 
     now = current_time().isoformat()
@@ -2637,7 +2712,7 @@ async def attendance_start(interaction):
 
     await interaction.response.send_message(
         f"تم تسجيل حضورك بنجاح.\nوقت الحضور: <t:{int(current_time().timestamp())}:F>",
-        ephemeral=False
+        ephemeral=True
     )
 
 
@@ -2647,7 +2722,7 @@ async def attendance_end(interaction):
     if not is_admin(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للإدارة فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     active = conn.execute("""
@@ -2659,7 +2734,7 @@ async def attendance_end(interaction):
     if not active:
         return await interaction.response.send_message(
             "ما عندك حضور مفتوح لتسجيل الانصراف.",
-            ephemeral=False
+            ephemeral=True
         )
 
     start = datetime.fromisoformat(active["start_time"])
@@ -2679,7 +2754,7 @@ async def attendance_end(interaction):
 
     await interaction.response.send_message(
         f"تم تسجيل انصرافك.\nمدة دوامك: **{hours} ساعة و{minutes} دقيقة**",
-        ephemeral=False
+        ephemeral=True
     )
 
 
@@ -2689,7 +2764,7 @@ async def attendance_history(interaction):
     if not is_admin(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للإدارة فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     rows = conn.execute("""
@@ -2737,7 +2812,7 @@ async def attendance_history(interaction):
         value=f"{total // 3600} ساعة و{(total % 3600) // 60} دقيقة"
     )
 
-    await interaction.response.send_message(embed=embed, ephemeral=False)
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 # =====================================
@@ -2751,13 +2826,13 @@ async def send_notification(interaction, العضو: discord.Member, الرسا�
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للمراجعين فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     if len(الرسالة) < 3 or len(الرسالة) > 1500:
         return await interaction.response.send_message(
             "يجب أن تكون الرسالة بين 3 و1500 حرف.",
-            ephemeral=False
+            ephemeral=True
         )
 
     conn.execute("""
@@ -2774,7 +2849,7 @@ async def send_notification(interaction, العضو: discord.Member, الرسا�
 
     await interaction.response.send_message(
         f"تم تسجيل التنبيه وإرساله إلى {العضو.mention}.",
-        ephemeral=False
+        ephemeral=True
     )
 
 
@@ -2793,13 +2868,13 @@ async def add_admin_record(interaction, العضو: discord.Member, نوع_ال�
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للمراجعين فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     if len(نوع_الإجراء) > 100 or len(السبب) > 1000:
         return await interaction.response.send_message(
             "تأكد من طول نوع الإجراء والسبب.",
-            ephemeral=False
+            ephemeral=True
         )
 
     add_admin_log(
@@ -2812,7 +2887,7 @@ async def add_admin_record(interaction, العضو: discord.Member, نوع_ال�
     await interaction.response.send_message(
         f"تمت إضافة سجل إداري إلى {العضو.mention}.\n"
         f"الإجراء: {نوع_الإجراء}\nالسبب: {السبب}",
-        ephemeral=False
+        ephemeral=True
     )
 
 
@@ -2822,7 +2897,7 @@ async def show_admin_records(interaction, العضو: discord.Member):
     if not is_reviewer(interaction.user):
         return await interaction.response.send_message(
             "هذا الأمر للمراجعين فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     rows = conn.execute("""
@@ -2836,7 +2911,7 @@ async def show_admin_records(interaction, العضو: discord.Member):
     if not rows:
         return await interaction.response.send_message(
             "لا توجد سجلات إدارية لهذا العضو.",
-            ephemeral=False
+            ephemeral=True
         )
 
     description = ""
@@ -2855,7 +2930,7 @@ async def show_admin_records(interaction, العضو: discord.Member):
         color=discord.Color.orange()
     )
 
-    await interaction.response.send_message(embed=embed, ephemeral=False)
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 # =====================================
@@ -2908,14 +2983,14 @@ class ConfirmMassRoleView(discord.ui.View):
         if not role_manager_check(interaction):
             await interaction.response.send_message(
                 "هذا التأكيد مخصص لحاملي رتبة الإدارة المحددة فقط.",
-                ephemeral=False
+                ephemeral=True
             )
             return False
 
         if interaction.user.id != self.owner_id:
             await interaction.response.send_message(
                 "الشخص الذي بدأ العملية فقط يستطيع تأكيدها.",
-                ephemeral=False
+                ephemeral=True
             )
             return False
 
@@ -2942,12 +3017,12 @@ class ConfirmMassRoleView(discord.ui.View):
         if self.finished:
             return await interaction.response.send_message(
                 "تم استخدام هذا التأكيد مسبقًا.",
-                ephemeral=False
+                ephemeral=True
             )
 
         self.finished = True
 
-        await interaction.response.defer(ephemeral=False)
+        await interaction.response.defer(ephemeral=True)
 
         guild = interaction.guild
         bot_member = guild.get_member(bot.user.id)
@@ -2955,13 +3030,13 @@ class ConfirmMassRoleView(discord.ui.View):
         if not bot_member or not bot_member.guild_permissions.manage_roles:
             return await interaction.followup.send(
                 "البوت لا يملك صلاحية إدارة الرتب.",
-                ephemeral=False
+                ephemeral=True
             )
 
         if self.role >= bot_member.top_role:
             return await interaction.followup.send(
                 "رتبة البوت يجب أن تكون أعلى من الرتبة المطلوبة.",
-                ephemeral=False
+                ephemeral=True
             )
 
         members = list(guild.members)
@@ -3058,7 +3133,7 @@ class ConfirmMassRoleView(discord.ui.View):
 
         await interaction.followup.send(
             embed=embed,
-            ephemeral=False
+            ephemeral=True
         )
 
     @discord.ui.button(
@@ -3097,19 +3172,19 @@ async def give_role(interaction, العضو: discord.Member, الرتبة: disco
     if not role_manager_check(interaction):
         return await interaction.response.send_message(
             "هذا الأمر مخصص لحاملي رتبة الإدارة فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     if العضو.bot:
         return await interaction.response.send_message(
             "لا يمكن استخدام هذا الأمر على البوتات.",
-            ephemeral=False
+            ephemeral=True
         )
 
     if العضو.id == interaction.guild.owner_id:
         return await interaction.response.send_message(
             "لا يمكن تعديل رتب مالك السيرفر.",
-            ephemeral=False
+            ephemeral=True
         )
 
     bot_member = interaction.guild.get_member(bot.user.id)
@@ -3117,7 +3192,7 @@ async def give_role(interaction, العضو: discord.Member, الرتبة: disco
     if not bot_member or العضو.top_role >= bot_member.top_role:
         return await interaction.response.send_message(
             "لا يستطيع البوت تعديل رتب هذا العضو بسبب ترتيب الرتب.",
-            ephemeral=False
+            ephemeral=True
         )
 
     allowed, error = can_manage_roles(interaction, الرتبة)
@@ -3125,16 +3200,16 @@ async def give_role(interaction, العضو: discord.Member, الرتبة: disco
     if not allowed:
         return await interaction.response.send_message(
             error,
-            ephemeral=False
+            ephemeral=True
         )
 
     if الرتبة in العضو.roles:
         return await interaction.response.send_message(
             "هذا العضو يمتلك الرتبة بالفعل.",
-            ephemeral=False
+            ephemeral=True
         )
 
-    await interaction.response.defer(ephemeral=False)
+    await interaction.response.defer(ephemeral=True)
 
     try:
         await العضو.add_roles(
@@ -3145,18 +3220,18 @@ async def give_role(interaction, العضو: discord.Member, الرتبة: disco
     except discord.Forbidden:
         return await interaction.followup.send(
             "تعذر إعطاء الرتبة. تحقق من صلاحيات البوت وترتيب الرتب.",
-            ephemeral=False
+            ephemeral=True
         )
 
     except discord.HTTPException:
         return await interaction.followup.send(
             "حدث خطأ أثناء إعطاء الرتبة.",
-            ephemeral=False
+            ephemeral=True
         )
 
     await interaction.followup.send(
         f"تم إعطاء {العضو.mention} الرتبة {الرتبة.mention} بنجاح.",
-        ephemeral=False
+        ephemeral=True
     )
 
 
@@ -3177,19 +3252,19 @@ async def remove_role(interaction, العضو: discord.Member, الرتبة: dis
     if not role_manager_check(interaction):
         return await interaction.response.send_message(
             "هذا الأمر مخصص لحاملي رتبة الإدارة فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     if العضو.bot:
         return await interaction.response.send_message(
             "لا يمكن استخدام هذا الأمر على البوتات.",
-            ephemeral=False
+            ephemeral=True
         )
 
     if العضو.id == interaction.guild.owner_id:
         return await interaction.response.send_message(
             "لا يمكن تعديل رتب مالك السيرفر.",
-            ephemeral=False
+            ephemeral=True
         )
 
     bot_member = interaction.guild.get_member(bot.user.id)
@@ -3197,7 +3272,7 @@ async def remove_role(interaction, العضو: discord.Member, الرتبة: dis
     if not bot_member or العضو.top_role >= bot_member.top_role:
         return await interaction.response.send_message(
             "لا يستطيع البوت تعديل رتب هذا العضو بسبب ترتيب الرتب.",
-            ephemeral=False
+            ephemeral=True
         )
 
     allowed, error = can_manage_roles(interaction, الرتبة)
@@ -3205,16 +3280,16 @@ async def remove_role(interaction, العضو: discord.Member, الرتبة: dis
     if not allowed:
         return await interaction.response.send_message(
             error,
-            ephemeral=False
+            ephemeral=True
         )
 
     if الرتبة not in العضو.roles:
         return await interaction.response.send_message(
             "هذا العضو لا يمتلك الرتبة.",
-            ephemeral=False
+            ephemeral=True
         )
 
-    await interaction.response.defer(ephemeral=False)
+    await interaction.response.defer(ephemeral=True)
 
     try:
         await العضو.remove_roles(
@@ -3225,18 +3300,18 @@ async def remove_role(interaction, العضو: discord.Member, الرتبة: dis
     except discord.Forbidden:
         return await interaction.followup.send(
             "تعذر إزالة الرتبة. تحقق من صلاحيات البوت وترتيب الرتب.",
-            ephemeral=False
+            ephemeral=True
         )
 
     except discord.HTTPException:
         return await interaction.followup.send(
             "حدث خطأ أثناء إزالة الرتبة.",
-            ephemeral=False
+            ephemeral=True
         )
 
     await interaction.followup.send(
         f"تمت إزالة الرتبة {الرتبة.mention} من {العضو.mention} بنجاح.",
-        ephemeral=False
+        ephemeral=True
     )
 
 
@@ -3256,7 +3331,7 @@ async def give_role_everyone(interaction, الرتبة: discord.Role):
     if not role_manager_check(interaction):
         return await interaction.response.send_message(
             "هذا الأمر مخصص لحاملي رتبة الإدارة فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     allowed, error = can_manage_roles(interaction, الرتبة)
@@ -3264,7 +3339,7 @@ async def give_role_everyone(interaction, الرتبة: discord.Role):
     if not allowed:
         return await interaction.response.send_message(
             error,
-            ephemeral=False
+            ephemeral=True
         )
 
     view = ConfirmMassRoleView(الرتبة, "add")
@@ -3283,7 +3358,7 @@ async def give_role_everyone(interaction, الرتبة: discord.Role):
     await interaction.response.send_message(
         embed=embed,
         view=view,
-        ephemeral=False
+        ephemeral=True
     )
 
     view.message = await interaction.original_response()
@@ -3305,7 +3380,7 @@ async def remove_role_everyone(interaction, الرتبة: discord.Role):
     if not role_manager_check(interaction):
         return await interaction.response.send_message(
             "هذا الأمر مخصص لحاملي رتبة الإدارة فقط.",
-            ephemeral=False
+            ephemeral=True
         )
 
     allowed, error = can_manage_roles(interaction, الرتبة)
@@ -3313,7 +3388,7 @@ async def remove_role_everyone(interaction, الرتبة: discord.Role):
     if not allowed:
         return await interaction.response.send_message(
             error,
-            ephemeral=False
+            ephemeral=True
         )
 
     view = ConfirmMassRoleView(الرتبة, "remove")
@@ -3332,7 +3407,7 @@ async def remove_role_everyone(interaction, الرتبة: discord.Role):
     await interaction.response.send_message(
         embed=embed,
         view=view,
-        ephemeral=False
+        ephemeral=True
     )
 
     view.message = await interaction.original_response()
@@ -3519,20 +3594,20 @@ async def run_application(interaction, application_type):
     cfg = APPLICATION_TYPES[application_type]
     user = interaction.user
     if application_is_blacklisted(user.id):
-        return await interaction.response.send_message("⛔ أنت موجود في البلاك ليست ولا يمكنك التقديم على أي قسم.", ephemeral=False)
+        return await interaction.response.send_message("⛔ أنت موجود في البلاك ليست ولا يمكنك التقديم على أي قسم.", ephemeral=True)
     existing = conn.execute("SELECT id FROM applications WHERE user_id=? AND application_type=? AND status='pending'", (user.id, application_type)).fetchone()
     if existing:
-        return await interaction.response.send_message("لديك تقديم قيد المراجعة لهذا القسم بالفعل.", ephemeral=False)
+        return await interaction.response.send_message("لديك تقديم قيد المراجعة لهذا القسم بالفعل.", ephemeral=True)
     if application_type == "national_id":
         # لا يسمح بتقديم هوية ثانية للحساب نفسه، حتى لو كان الطلب السابق مرفوضًا.
         old = conn.execute("SELECT id FROM applications WHERE user_id=? AND application_type='national_id' LIMIT 1", (user.id,)).fetchone()
         if old:
-            return await interaction.response.send_message("سبق لك تقديم طلب هوية وطنية، ولا يمكن تكرار التقديم.", ephemeral=False)
-    await interaction.response.send_message("📩 أرسلت لك أسئلة التقديم بالخاص. أكملها خلال 10 دقائق لكل سؤال.", ephemeral=False)
+            return await interaction.response.send_message("سبق لك تقديم طلب هوية وطنية، ولا يمكن تكرار التقديم.", ephemeral=True)
+    await interaction.response.send_message("📩 أرسلت لك أسئلة التقديم بالخاص. أكملها خلال 10 دقائق لكل سؤال.", ephemeral=True)
     try:
         await user.send(f"**نظام تقديم {cfg['name']} | SF**\nجاوب عن الأسئلة بالترتيب. تقدر تلغي بكتابة رفض عند سؤال التعهد.")
     except discord.Forbidden:
-        return await interaction.followup.send("ما قدرت أراسلك بالخاص. فعّل استقبال الرسائل الخاصة من أعضاء السيرفر ثم حاول.", ephemeral=False)
+        return await interaction.followup.send("ما قدرت أراسلك بالخاص. فعّل استقبال الرسائل الخاصة من أعضاء السيرفر ثم حاول.", ephemeral=True)
 
     answers = {}
     try:
@@ -3575,14 +3650,22 @@ async def run_application(interaction, application_type):
     embed.add_field(name="رقم الطلب", value=f"`#{application_id}`", inline=True)
     embed.add_field(name="الحالة", value="🟡 قيد المراجعة", inline=True)
     for key, label, qtype in APPLICATION_QUESTIONS[application_type]:
-        shown = label if qtype != "pledge" else "التعهد"
+        shown = label if qtype != "pledge" else "نص التعهد والموافقة"
         value = answers.get(key, "—")
+        if qtype == "pledge":
+            value = f"**نص التعهد:**\n{label}\n\n**موافقة المتقدم:** ✅ {value}"
         if qtype in ("image", "optional_image") and value.startswith("http"):
             value = f"[عرض الصورة]({value})"
         embed.add_field(name=shown[:256], value=str(value)[:1024], inline=False)
     embed.set_footer(text=f"SF Applications • {application_type} • {application_id}")
     view = ApplicationReviewView(application_id)
-    msg = await review_channel.send(embed=embed, view=view)
+    reviewer_mentions = " ".join(f"<@&{role_id}>" for role_id in cfg["review_roles"])
+    msg = await review_channel.send(
+        content=reviewer_mentions,
+        embed=embed,
+        view=view,
+        allowed_mentions=discord.AllowedMentions(roles=True)
+    )
     conn.execute("UPDATE applications SET review_message_id=? WHERE id=?", (msg.id, application_id)); conn.commit()
     await send_application_dm(user, f"✅ تم استلام تقديمك على **{cfg['name']}** بنجاح. رقم الطلب: **#{application_id}**. انتظر قرار المراجعين.")
 
@@ -3613,12 +3696,12 @@ class ApplicationReviewView(discord.ui.View):
         async def callback(interaction):
             row = conn.execute("SELECT * FROM applications WHERE id=?", (self.application_id,)).fetchone()
             if not row:
-                return await interaction.response.send_message("الطلب غير موجود.", ephemeral=False)
+                return await interaction.response.send_message("الطلب غير موجود.", ephemeral=True)
             cfg = APPLICATION_TYPES[row['application_type']]
             if not application_has_role(interaction.user, cfg['review_roles']):
-                return await interaction.response.send_message("ما عندك صلاحية مراجعة هذا النوع من التقديمات.", ephemeral=False)
+                return await interaction.response.send_message("ما عندك صلاحية مراجعة هذا النوع من التقديمات.", ephemeral=True)
             if row['status'] != 'pending':
-                return await interaction.response.send_message("تمت مراجعة هذا الطلب مسبقًا.", ephemeral=False)
+                return await interaction.response.send_message("تمت مراجعة هذا الطلب مسبقًا.", ephemeral=True)
             conn.execute("UPDATE applications SET status=?,reviewer_id=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", (decision, interaction.user.id, self.application_id)); conn.commit()
             member = interaction.guild.get_member(row['user_id'])
             role_ids = list(cfg['accept_roles'])
@@ -3740,11 +3823,11 @@ async def initialize_application_system():
 @app_commands.describe(العضو="العضو المراد حظره من التقديمات", السبب="سبب الإضافة")
 async def application_blacklist_command(interaction: discord.Interaction, العضو: discord.Member, السبب: str):
     if not application_has_role(interaction.user, [BLACKLIST_ROLE_ID]):
-        return await interaction.response.send_message("هذا الأمر مخصص لرتبة قبول تقديم الهوية الوطنية فقط.", ephemeral=False)
+        return await interaction.response.send_message("هذا الأمر مخصص لرتبة قبول تقديم الهوية الوطنية فقط.", ephemeral=True)
     if العضو.bot:
-        return await interaction.response.send_message("لا يمكن إضافة بوت إلى البلاك ليست.", ephemeral=False)
+        return await interaction.response.send_message("لا يمكن إضافة بوت إلى البلاك ليست.", ephemeral=True)
     conn.execute("INSERT OR REPLACE INTO application_blacklist(user_id,reason,added_by) VALUES (?,?,?)", (العضو.id, السبب[:1000], interaction.user.id)); conn.commit()
-    await interaction.response.send_message(f"⛔ تمت إضافة {العضو.mention} إلى البلاك ليست ومنعه من جميع التقديمات.\nالسبب: {discord.utils.escape_markdown(السبب[:1000])}", ephemeral=False)
+    await interaction.response.send_message(f"⛔ تمت إضافة {العضو.mention} إلى البلاك ليست ومنعه من جميع التقديمات.\nالسبب: {discord.utils.escape_markdown(السبب[:1000])}", ephemeral=True)
     await send_application_dm(العضو, "⛔ تم إدراجك في البلاك ليست الخاصة بتقديمات SF، ولن تتمكن من التقديم على أي قسم.")
 
 
@@ -3752,25 +3835,25 @@ async def application_blacklist_command(interaction: discord.Interaction, الع
 @app_commands.describe(العضو="العضو المراد إزالة الحظر عنه")
 async def application_unblacklist_command(interaction: discord.Interaction, العضو: discord.Member):
     if not application_has_role(interaction.user, [BLACKLIST_ROLE_ID]):
-        return await interaction.response.send_message("هذا الأمر مخصص لرتبة قبول تقديم الهوية الوطنية فقط.", ephemeral=False)
+        return await interaction.response.send_message("هذا الأمر مخصص لرتبة قبول تقديم الهوية الوطنية فقط.", ephemeral=True)
     cur = conn.execute("DELETE FROM application_blacklist WHERE user_id=?", (العضو.id,)); conn.commit()
     if cur.rowcount:
-        await interaction.response.send_message(f"تمت إزالة {العضو.mention} من البلاك ليست.", ephemeral=False)
+        await interaction.response.send_message(f"تمت إزالة {العضو.mention} من البلاك ليست.", ephemeral=True)
         await send_application_dm(العضو, "تمت إزالة اسمك من البلاك ليست، ويمكنك التقديم وفق شروط الأقسام.")
     else:
-        await interaction.response.send_message("العضو غير موجود في البلاك ليست.", ephemeral=False)
+        await interaction.response.send_message("العضو غير موجود في البلاك ليست.", ephemeral=True)
 
 
 @bot.tree.command(name="فحص_بلاك_ليست", description="التحقق من حالة عضو في البلاك ليست")
 @app_commands.describe(العضو="العضو المراد فحصه")
 async def application_check_blacklist(interaction: discord.Interaction, العضو: discord.Member):
     if not application_has_role(interaction.user, [BLACKLIST_ROLE_ID]):
-        return await interaction.response.send_message("هذا الأمر مخصص لرتبة قبول تقديم الهوية الوطنية فقط.", ephemeral=False)
+        return await interaction.response.send_message("هذا الأمر مخصص لرتبة قبول تقديم الهوية الوطنية فقط.", ephemeral=True)
     row = conn.execute("SELECT reason,added_by,created_at FROM application_blacklist WHERE user_id=?", (العضو.id,)).fetchone()
     if row:
-        await interaction.response.send_message(f"⛔ {العضو.mention} موجود في البلاك ليست.\nالسبب: {row['reason']}\nأضيف بواسطة: <@{row['added_by']}>\nالتاريخ: {row['created_at']}", ephemeral=False)
+        await interaction.response.send_message(f"⛔ {العضو.mention} موجود في البلاك ليست.\nالسبب: {row['reason']}\nأضيف بواسطة: <@{row['added_by']}>\nالتاريخ: {row['created_at']}", ephemeral=True)
     else:
-        await interaction.response.send_message(f"✅ {العضو.mention} غير موجود في البلاك ليست.", ephemeral=False)
+        await interaction.response.send_message(f"✅ {العضو.mention} غير موجود في البلاك ليست.", ephemeral=True)
 
 # =====================================
 # تشغيل البوت
