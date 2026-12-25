@@ -3458,9 +3458,10 @@ APPLICATION_TYPES = {
     },
 }
 
-HOST_PLEDGE = "أتعهّد بالالتزام بقوانين منتدى الصحاري وأنظمته، واحترام جميع الأعضاء والإداريين، وعدم إساءة استخدام الصلاحيات أو استغلالها، والمحافظة على سمعة المنتدى وممتلكاته، وأتحمل مسؤولية أي مخالفة تصدر مني."
-INTERIOR_PLEDGE = "أقسم بالله العظيم أن ألتزم بأنظمة وقوانين منتدى الصحاري ووزارة الداخلية، وأن أؤدي مهامي بأمانة وعدل، وأحافظ على السرية، وأحترم الجميع، وألا أستغل منصبي أو صلاحياتي لأي غرض شخصي."
-NATIONAL_ID_PLEDGE = "أقسم بالله العظيم أن أحافظ على سرية أكواد الرولات وعدم تسريبها أو مشاركتها مع أي شخص، وألتزم بأنظمة منتدى الصحاري، وأتعهد بعدم العبث بالرولات أو الإساءة إلى أي عضو أو التقليل منه."
+APPLICATION_PLEDGE = "أقسم بالله العظيم أنا {name} أن أحافظ على سرية أكواد الرولات وعدم تسريبها أو مشاركتها مع أي شخص، وألتزم بأنظمة منتدى الصحاري، وأتعهد بعدم العبث بالرولات أو الإساءة إلى أي عضو أو التقليل منه."
+HOST_PLEDGE = APPLICATION_PLEDGE
+INTERIOR_PLEDGE = APPLICATION_PLEDGE
+NATIONAL_ID_PLEDGE = APPLICATION_PLEDGE
 
 APPLICATION_QUESTIONS = {
     "national_id": [
@@ -3556,7 +3557,7 @@ async def receive_application_answer(user, question_type, label):
     elif question_type == "roblox":
         instruction = "اكتب اسم المستخدم في روبلوكس بدون رابط."
     elif question_type == "pledge":
-        instruction = "اكتب **أوافق** للموافقة على التعهد، أو **رفض** لإلغاء التقديم."
+        instruction = "اكتب **أوافق** للموافقة على الحلف، أو **رفض** لإلغاء التقديم."
     else:
         instruction = "اكتب إجابتك برسالة واحدة."
     await user.send(f"**السؤال:** {label}\n{instruction}\n\nلديك 10 دقائق للإجابة.")
@@ -3583,8 +3584,12 @@ async def receive_application_answer(user, question_type, label):
     answer = message.content.strip()
     if not answer:
         raise ValueError("الإجابة فارغة.")
-    if question_type == "pledge" and answer.casefold() not in {"أوافق", "اوافق", "موافق", "نعم"}:
-        raise ValueError("لم توافق على التعهد، تم إلغاء التقديم.")
+    if question_type == "pledge":
+        normalized_answer = " ".join(answer.split()).casefold()
+        if normalized_answer in {"رفض", "ارفض"}:
+            raise ValueError("رفضت الحلف، لذلك تم إلغاء التقديم.")
+        if normalized_answer not in {"أوافق", "اوافق"}:
+            raise ValueError("اكتب أوافق للموافقة على الحلف، أو رفض لإلغاء التقديم.")
     if len(answer) > 1500:
         raise ValueError("الإجابة طويلة جدًا، الحد 1500 حرف.")
     return answer
@@ -3612,6 +3617,11 @@ async def run_application(interaction, application_type):
     answers = {}
     try:
         for key, label, qtype in APPLICATION_QUESTIONS[application_type]:
+            if qtype == "pledge":
+                applicant_name = answers.get("name", "").strip()
+                if not applicant_name:
+                    raise ValueError("تعذر تحديد اسمك لإعداد الحلف. أعد التقديم.")
+                label = APPLICATION_PLEDGE.format(name=applicant_name)
             answers[key] = await receive_application_answer(user, qtype, label)
     except ValueError as exc:
         await send_application_dm(user, f"❌ تم إلغاء التقديم: {exc}")
@@ -3650,10 +3660,10 @@ async def run_application(interaction, application_type):
     embed.add_field(name="رقم الطلب", value=f"`#{application_id}`", inline=True)
     embed.add_field(name="الحالة", value="🟡 قيد المراجعة", inline=True)
     for key, label, qtype in APPLICATION_QUESTIONS[application_type]:
-        shown = label if qtype != "pledge" else "نص التعهد والموافقة"
+        shown = label if qtype != "pledge" else "القسم وإجابة المتقدم"
         value = answers.get(key, "—")
         if qtype == "pledge":
-            value = f"**نص التعهد:**\n{label}\n\n**موافقة المتقدم:** ✅ {value}"
+            value = f"**الحلف باسم المتقدم:**\n{label}\n\n**موافقة المتقدم:** ✅ {value}"
         if qtype in ("image", "optional_image") and value.startswith("http"):
             value = f"[عرض الصورة]({value})"
         embed.add_field(name=shown[:256], value=str(value)[:1024], inline=False)
