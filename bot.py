@@ -200,6 +200,16 @@ def current_time():
     return datetime.now(timezone.utc)
 
 
+def add_copy_fields(embed, name, value, inline=False, chunk_size=950):
+    """Add applicant-provided text as Discord copyable code blocks."""
+    text_value = str(value if value is not None else "—")
+    text_value = text_value.replace("```", "`\u200b``")
+    chunks = [text_value[i:i + chunk_size] for i in range(0, len(text_value), chunk_size)] or ["—"]
+    for index, chunk in enumerate(chunks):
+        field_name = name if index == 0 else f"{name} (تابع {index + 1})"
+        embed.add_field(name=field_name[:256], value=f"```\n{chunk}\n```", inline=inline)
+
+
 def timestamp_text(value):
     try:
         dt = datetime.fromisoformat(value)
@@ -1199,11 +1209,7 @@ class RequestModal(discord.ui.Modal):
             timestamp=current_time()
         )
 
-        embed.add_field(
-            name="اسم الإداري",
-            value=admin_name,
-            inline=True
-        )
+        add_copy_fields(embed, "اسم الإداري", admin_name, inline=True)
 
         embed.add_field(
             name="مقدم الطلب",
@@ -1212,23 +1218,10 @@ class RequestModal(discord.ui.Modal):
         )
 
         if is_leave:
-            embed.add_field(
-                name="مدة الإجازة",
-                value=leave_duration,
-                inline=False
-            )
-
-            embed.add_field(
-                name="سبب الإجازة",
-                value=reason,
-                inline=False
-            )
+            add_copy_fields(embed, "مدة الإجازة", leave_duration)
+            add_copy_fields(embed, "سبب الإجازة", reason)
         else:
-            embed.add_field(
-                name="سبب الاستقالة",
-                value=reason,
-                inline=False
-            )
+            add_copy_fields(embed, "سبب الاستقالة", reason)
 
         embed.add_field(
             name="رقم الطلب",
@@ -1473,7 +1466,7 @@ async def collect_achievement_batch(user, count):
         for achievement_id, item in saved:
             embed = discord.Embed(title="طلب إنجاز جديد", color=discord.Color.gold())
             embed.add_field(name="الإداري", value=f"<@{user.id}>", inline=False)
-            embed.add_field(name="وصف الإنجاز", value=item["description"], inline=False)
+            add_copy_fields(embed, "وصف الإنجاز", item["description"])
             embed.add_field(name="رقم الطلب", value=str(achievement_id), inline=True)
             embed.add_field(name="الحالة", value="قيد المراجعة", inline=True)
             embed.set_image(url=item["image_url"])
@@ -3557,7 +3550,7 @@ async def receive_application_answer(user, question_type, label):
     elif question_type == "roblox":
         instruction = "اكتب اسم المستخدم في روبلوكس بدون رابط."
     elif question_type == "pledge":
-        instruction = "اكتب **أوافق** للموافقة على الحلف، أو **رفض** لإلغاء التقديم."
+        instruction = "بعد قراءة الحلف أعلاه، اكتب حلفك أو تعهدك بنفسك للتأكيد. اكتب **رفض** إذا كنت لا توافق وتريد إلغاء التقديم."
     else:
         instruction = "اكتب إجابتك برسالة واحدة."
     await user.send(f"**السؤال:** {label}\n{instruction}\n\nلديك 10 دقائق للإجابة.")
@@ -3588,8 +3581,6 @@ async def receive_application_answer(user, question_type, label):
         normalized_answer = " ".join(answer.split()).casefold()
         if normalized_answer in {"رفض", "ارفض"}:
             raise ValueError("رفضت الحلف، لذلك تم إلغاء التقديم.")
-        if normalized_answer not in {"أوافق", "اوافق"}:
-            raise ValueError("اكتب أوافق للموافقة على الحلف، أو رفض لإلغاء التقديم.")
     if len(answer) > 1500:
         raise ValueError("الإجابة طويلة جدًا، الحد 1500 حرف.")
     return answer
@@ -3660,13 +3651,19 @@ async def run_application(interaction, application_type):
     embed.add_field(name="رقم الطلب", value=f"`#{application_id}`", inline=True)
     embed.add_field(name="الحالة", value="🟡 قيد المراجعة", inline=True)
     for key, label, qtype in APPLICATION_QUESTIONS[application_type]:
-        shown = label if qtype != "pledge" else "القسم وإجابة المتقدم"
-        value = answers.get(key, "—")
         if qtype == "pledge":
-            value = f"**الحلف باسم المتقدم:**\n{label}\n\n**موافقة المتقدم:** ✅ {value}"
-        if qtype in ("image", "optional_image") and value.startswith("http"):
-            value = f"[عرض الصورة]({value})"
-        embed.add_field(name=shown[:256], value=str(value)[:1024], inline=False)
+            applicant_name = answers.get("name", "").strip()
+            formatted_pledge = APPLICATION_PLEDGE.format(name=applicant_name or "المتقدم")
+            add_copy_fields(embed, "الحلف المعروض من البوت", formatted_pledge)
+            add_copy_fields(embed, "الحلف أو التعهد الذي كتبه المتقدم", answers.get(key, "—"))
+        elif qtype in ("image", "optional_image"):
+            value = answers.get(key, "—")
+            if str(value).startswith("http"):
+                embed.add_field(name=label[:256], value=f"[عرض الصورة]({value})", inline=False)
+            else:
+                add_copy_fields(embed, label, value)
+        else:
+            add_copy_fields(embed, label, answers.get(key, "—"))
     embed.set_footer(text=f"SF Applications • {application_type} • {application_id}")
     view = ApplicationReviewView(application_id)
     reviewer_mentions = " ".join(f"<@&{role_id}>" for role_id in cfg["review_roles"])
